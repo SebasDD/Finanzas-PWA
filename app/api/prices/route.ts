@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const TTL = 60_000; // cach√© breve en memoria para evitar l√≠mites de tasa
+const TTL = 60_000; // cache breve en memoria para evitar limites de tasa
 const cache = new Map<string, { t: number; v: unknown }>();
 
 async function cached<T>(key: string, fn: () => Promise<T>): Promise<T | null> {
@@ -13,7 +13,7 @@ async function cached<T>(key: string, fn: () => Promise<T>): Promise<T | null> {
     cache.set(key, { t: Date.now(), v });
     return v;
   } catch {
-    return (hit?.v as T) ?? null; // si falla, sirve lo √∫ltimo conocido
+    return (hit?.v as T) ?? null; // si falla, sirve lo ultimo conocido
   }
 }
 
@@ -34,7 +34,7 @@ const stock = (sym: string) =>
     return { price: Number(j.c), currency: "USD" as const };
   });
 
-// Cripto vÌa Finnhub (Binance USDT)
+// Cripto via Finnhub (Binance USDT)
 const coin = (sym: string) =>
   cached(`c:${sym}`, async () => {
     const j = await fh(`/quote?symbol=${encodeURIComponent(`BINANCE:${sym}USDT`)}`);
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
   sq.forEach((q, i) => q && (prices[stocks[i]] = q));
   cq.forEach((q, i) => q && (prices[crypto[i]] = q));
 
-  // Respaldo CoinGecko para cripto que Finnhub no resolviÛ
+  // Respaldo CoinGecko para cripto que Finnhub no resolvio
   const missing = crypto.filter((s) => !prices[s]);
   if (missing.length) {
     const cg = await gecko(missing);
