@@ -63,4 +63,4 @@ export const CATEGORIES: Record<string, string> = {
 };
 export const INCOME_CATEGORIES = ["Venta", "Reembolso", "Extra", "Regalo", "Otros"];
 export const CARD_COLORS = ["#1e3a8a", "#6d28d9", "#b45309", "#0f766e", "#be123c", "#18181b", "#0369a1"];
-export const MSI_OPTIONS = [3, 6, 9, 12, 18, 24];
+export const MSI_OPTIONS = [3, 6, 9, 12, 15, 18, 24];

@@ -20,9 +20,9 @@ export function seed(): DB {
   ];
 
   const cards: Card[] = [
-    { id: "c1", name: "Azul", bank: "BBVA", last4: "4521", limit: 60000, color: "#1e3a8a", cutDay: 12, dueDay: 2 },
-    { id: "c2", name: "Nu Morada", bank: "Nu", last4: "8830", limit: 45000, color: "#6d28d9", cutDay: 25, dueDay: 15 },
-    { id: "c3", name: "Gold", bank: "Amex", last4: "1009", limit: 80000, color: "#b45309", cutDay: 5, dueDay: 25 },
+    { id: "c1", name: "Azul", bank: "BBVA", last4: "4521", limit: 60000, color: "#1e3a8a", cutDay: 12, dueDay: 2, paymentDays: 20 },
+    { id: "c2", name: "Nu Morada", bank: "Nu", last4: "8830", limit: 45000, color: "#6d28d9", cutDay: 25, dueDay: 10, paymentDays: 15 },
+    { id: "c3", name: "Plata Card", bank: "Plata", last4: "1009", limit: 80000, color: "#0f766e", cutDay: 5, dueDay: 5, paymentDays: 30 },
   ];
 
   const recurring = [

@@ -107,9 +107,11 @@ export function CreditCardView({
 
       {/* Fechas de corte y límite */}
       <div className="relative mt-3.5 flex items-center justify-between gap-2 border-t border-white/15 pt-3 text-[12px]">
-        <span className="text-white/75">Corte: {fmtDate(st.lastCut)}</span>
+        <span className="truncate text-white/75">
+          Corte día {card.cutDay} · {st.graceDays}d de plazo
+        </span>
         <span
-          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
             urgent ? "bg-amber-400/20 text-amber-200" : "text-white/90"
           }`}
         >

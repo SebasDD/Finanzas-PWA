@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCircle2, Copy, Users, X } from "lucide-react";
+import { Check, CheckCircle2, Copy, RefreshCw, Users, X } from "lucide-react";
 import { Badge, Card, Empty, Lightbox, PageHeader, PageShell, SectionTitle } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
@@ -44,32 +44,69 @@ export default function Hijos() {
   const [sel, setSel] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [view, setView] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase || !userId) return;
-    const [k, e, p] = await Promise.all([
-      supabase.from("profiles").select("user_id,email").eq("parent_id", userId),
-      supabase
-        .from("expenses")
-        .select("id,user_id,concept,amount,date,receipt_url,reimbursed")
-        .eq("for_parents", true)
-        .neq("user_id", userId)
-        .order("date", { ascending: false }),
-      supabase.from("parent_payments").select("*").eq("parent_id", userId).order("created_at", { ascending: false }),
-    ]);
-    const error = k.error || e.error || p.error;
-    if (error) return setErr(error.message);
-    setErr(null);
-    setKids((k.data ?? []) as Kid[]);
-    setExps(((e.data ?? []) as Exp[]).map((x) => ({ ...x, amount: Number(x.amount) })));
-    setPays(((p.data ?? []) as Pay[]).map((x) => ({ ...x, amount: Number(x.amount) })));
+    setLoading(true);
+    try {
+      const [k, e, p] = await Promise.all([
+        supabase.from("profiles").select("user_id,email").eq("parent_id", userId),
+        supabase
+          .from("expenses")
+          .select("id,user_id,concept,amount,date,receipt_url,reimbursed")
+          .eq("for_parents", true)
+          .neq("user_id", userId)
+          .order("date", { ascending: false }),
+        supabase.from("parent_payments").select("*").eq("parent_id", userId).order("created_at", { ascending: false }),
+      ]);
+      const error = k.error || e.error || p.error;
+      if (error) {
+        setErr(error.message);
+        return;
+      }
+      setErr(null);
+      setKids((k.data ?? []) as Kid[]);
+      setExps(((e.data ?? []) as Exp[]).map((x) => ({ ...x, amount: Number(x.amount) })));
+      setPays(((p.data ?? []) as Pay[]).map((x) => ({ ...x, amount: Number(x.amount) })));
+      setUpdatedAt(new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }));
+    } finally {
+      setLoading(false);
+    }
   }, [userId]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Refresco automático: Supabase Realtime + al volver a la app + respaldo periódico
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb || !userId) return;
+    const channel = sb
+      .channel(`hijos-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "parent_payments" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, () => load())
+      .subscribe();
+
+    const onVis = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 15000);
+
+    return () => {
+      sb.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+      clearInterval(interval);
+    };
+  }, [userId, load]);
 
   if (!supabase) {
     return (
@@ -109,7 +146,23 @@ export default function Hijos() {
 
   return (
     <PageShell>
-      <PageHeader title="Hijos" sub="Saldos por liquidar" />
+      <PageHeader
+        title="Hijos"
+        sub={updatedAt ? `Actualizado ${updatedAt}` : "Saldos por liquidar"}
+        right={
+          <button
+            type="button"
+            aria-label="Actualizar gastos de hijos"
+            aria-busy={loading}
+            disabled={loading}
+            onClick={load}
+            className="btn btn-ghost !rounded-full !px-3.5"
+          >
+            <RefreshCw size={15} className={loading ? "animate-spin text-accent" : ""} aria-hidden="true" />
+            <span className="text-xs font-semibold">{loading ? "Actualizando…" : "Actualizar"}</span>
+          </button>
+        }
+      />
 
       <section
         aria-label="Total que debes a tus hijos"

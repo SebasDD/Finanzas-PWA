@@ -6,7 +6,7 @@ import { occurrences } from "./finance";
 import type { User } from "@supabase/supabase-js";
 import { emptyDB, seed } from "./mock";
 import { isCloud, supabase } from "./supabase";
-import { loadAll, pushChanges } from "./cloud";
+import { hasCloudDiff, loadAll, pushChanges } from "./cloud";
 import { AuthScreen } from "@/components/AuthScreen";
 import { Onboarding } from "@/components/Onboarding";
 
@@ -19,7 +19,8 @@ interface Store {
   refreshing: boolean;
   cloud: boolean;
   userId?: string;
-  reloadCloud: () => void;
+  reloadCloud: () => Promise<void>;
+  syncError: string | null;
   userEmail?: string;
   signOut: () => void;
   addExpense: (e: NewExpense) => void;
@@ -33,6 +34,7 @@ interface Store {
   addAccount: (a: Omit<Account, "id">) => void;
   transfer: (fromId: string, toId: string, amount: number) => void;
   addCard: (c: Omit<Card, "id">) => void;
+  updateCard: (id: string, patch: Partial<Omit<Card, "id">>) => void;
   deleteCard: (id: string) => void;
   payCard: (cardId: string, accountId: string, amount: number) => void;
   addInvestment: (i: Omit<Investment, "id">) => void;
@@ -56,7 +58,15 @@ function applyRecurring(db: DB): DB {
     const dates = occurrences(r, new Date(r.lastApplied + "T12:00:00"), t);
     if (!dates.length && r.lastApplied === iso(t)) continue;
     const created: Income[] = r.auto
-      ? dates.map((d) => ({ id: uid(), concept: r.name, amount: r.amount, category: "Otros", date: iso(d), accountId: r.accountId, recurringId: r.id }))
+      ? dates.map((d) => ({
+          id: uid(),
+          concept: r.name,
+          amount: r.amount,
+          category: "Otros",
+          date: iso(d),
+          accountId: r.accountId,
+          recurringId: r.id,
+        }))
       : [];
     const total = created.reduce((s, i) => s + i.amount, 0);
     next = {
@@ -74,12 +84,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState<User | null | undefined>(isCloud ? undefined : null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const dbRef = useRef<DB | null>(null);
   dbRef.current = db;
   const loadedFor = useRef<string | null>(null);
   const userId = user === undefined ? undefined : user?.id ?? null;
 
-  // Sesion (modo nube)
+  // Sesión (modo nube)
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
@@ -88,22 +99,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Carga de datos: local (demo) o nube (tablas de Supabase, por usuario)
-  const synced = useRef<DB | null>(null); // ultimo estado confirmado en Supabase
-  const pending = useRef(false);
+  const synced = useRef<DB | null>(null); // último estado confirmado en Supabase
+  const syncingRef = useRef(false);
   const [retry, setRetry] = useState(0);
 
-  const reload = useCallback(async (id: string, isCancelled: () => boolean = () => false) => {
+  const flushPending = useCallback(async (id: string) => {
+    if (!supabase || !synced.current || !dbRef.current || loadedFor.current !== id) return;
+    if (!hasCloudDiff(synced.current, dbRef.current)) return;
+    const snap = dbRef.current;
+    const prev = synced.current;
+    syncingRef.current = true;
     try {
-      const loaded = await loadAll(id);
-      if (isCancelled()) return;
-      setLoadError(null);
-      loadedFor.current = id;
-      synced.current = loaded;
-      setDb(applyRecurring(loaded));
+      const uploaded = await pushChanges(prev, snap, id);
+      const ids = Object.keys(uploaded);
+      synced.current = ids.length
+        ? { ...snap, expenses: snap.expenses.map((e) => (uploaded[e.id] ? { ...e, receipt: uploaded[e.id] } : e)) }
+        : snap;
+      if (ids.length) {
+        setDb((d) =>
+          d
+            ? {
+                ...d,
+                expenses: d.expenses.map((e) =>
+                  uploaded[e.id] && e.receipt?.startsWith("data:") ? { ...e, receipt: uploaded[e.id] } : e
+                ),
+              }
+            : d
+        );
+      }
+      setSyncError(null);
     } catch (e) {
-      if (!isCancelled()) setLoadError((e as Error).message);
+      const msg = (e as Error).message;
+      console.error("sync", msg);
+      setSyncError(msg);
+      throw e;
+    } finally {
+      syncingRef.current = false;
     }
   }, []);
+
+  const reload = useCallback(
+    async (id: string, isCancelled: () => boolean = () => false) => {
+      try {
+        // Primero guardar cambios locales pendientes para nunca perder un gasto recién agregado
+        if (synced.current && dbRef.current && loadedFor.current === id && hasCloudDiff(synced.current, dbRef.current)) {
+          await flushPending(id).catch(() => {});
+        }
+        const loaded = await loadAll(id);
+        if (isCancelled()) return;
+        setLoadError(null);
+        loadedFor.current = id;
+        synced.current = loaded;
+        // Conservar precios en memoria para no borrar cotizaciones ya cargadas
+        const cur = dbRef.current;
+        const merged: DB = cur
+          ? { ...loaded, prices: cur.prices, fx: cur.fx || loaded.fx, pricesAt: cur.pricesAt }
+          : loaded;
+        setDb(applyRecurring(merged));
+      } catch (e) {
+        if (!isCancelled()) setLoadError((e as Error).message);
+      }
+    },
+    [flushPending]
+  );
 
   useEffect(() => {
     if (!supabase) {
@@ -131,15 +189,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [userId, reload]);
 
-  // Al volver a la app, refresca desde la nube (evita saldos viejos entre dispositivos)
+  // Al volver a la app o recuperar foco, refresca desde la nube
   useEffect(() => {
     if (!supabase || !userId) return;
-    const onVis = () => document.visibilityState === "visible" && !pending.current && reload(userId);
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !syncingRef.current) reload(userId);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
   }, [userId, reload]);
 
-  // Guardado: localStorage (demo) o cambios puntuales en Supabase (debounce)
+  // Guardado: localStorage (demo) o cambios puntuales en Supabase (debounce corto)
   useEffect(() => {
     if (!db) return;
     if (!supabase) {
@@ -151,23 +215,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return;
     }
     if (!userId || loadedFor.current !== userId || !synced.current) return;
-    pending.current = true;
-    const t = setTimeout(async () => {
-      const prev = synced.current!;
-      try {
-        const uploaded = await pushChanges(prev, db, userId);
-        const ids = Object.keys(uploaded);
-        // Tickets ya en Storage: se reemplaza el data URL por su URL publica
-        synced.current = ids.length ? { ...db, expenses: db.expenses.map((e) => (uploaded[e.id] ? { ...e, receipt: uploaded[e.id] } : e)) } : db;
-        if (ids.length) setDb((d) => (d ? { ...d, expenses: d.expenses.map((e) => (uploaded[e.id] && e.receipt?.startsWith("data:") ? { ...e, receipt: uploaded[e.id] } : e)) } : d));
-        pending.current = false;
-      } catch (e) {
-        console.error("sync", (e as Error).message);
-        setTimeout(() => setRetry((n) => n + 1), 5000); // reintenta
-      }
-    }, 600);
+    if (!hasCloudDiff(synced.current, db)) return;
+    const t = setTimeout(() => {
+      flushPending(userId).catch(() => {
+        setTimeout(() => setRetry((n) => n + 1), 4000);
+      });
+    }, 180);
     return () => clearTimeout(t);
-  }, [db, userId, retry]);
+  }, [db, userId, retry, flushPending]);
 
   const up = useCallback((f: (d: DB) => DB) => setDb((p) => (p ? f(p) : p)), []);
   const bal = (accs: Account[], id: string | undefined, delta: number) =>
@@ -214,16 +269,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       </div>
     );
   if (!db) return loader;
-  if (isCloud && !db.onboarded) return <Onboarding role={db.profile?.role ?? "child"} onDone={() => up((d) => ({ ...d, onboarded: true }))} />;
+  if (isCloud && !db.onboarded)
+    return <Onboarding role={db.profile?.role ?? "child"} onDone={() => up((d) => ({ ...d, onboarded: true }))} />;
 
   const store: Store = {
     db,
     refreshing,
     cloud: isCloud,
     userId: user?.id,
-    reloadCloud: () => {
-      if (userId) reload(userId);
+    reloadCloud: async () => {
+      if (userId) await reload(userId);
     },
+    syncError,
     userEmail: user?.email ?? undefined,
     signOut: () => {
       supabase?.auth.signOut();
@@ -242,24 +299,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (e.reimbursed) accounts = bal(accounts, e.reimbursedAccountId, -e.amount);
         return { ...d, expenses: d.expenses.filter((x) => x.id !== id), accounts };
       }),
-    attachReceipt: (id, receipt) => up((d) => ({ ...d, expenses: d.expenses.map((e) => (e.id === id ? { ...e, receipt } : e)) })),
+    attachReceipt: (id, receipt) =>
+      up((d) => ({ ...d, expenses: d.expenses.map((e) => (e.id === id ? { ...e, receipt } : e)) })),
     reimburse: (ids, accountId) =>
       up((d) => {
         const list = d.expenses.filter((e) => ids.includes(e.id) && e.forParents && !e.reimbursed);
         const total = list.reduce((s, e) => s + e.amount, 0);
         return {
           ...d,
-          expenses: d.expenses.map((e) => (list.includes(e) ? { ...e, reimbursed: true, reimbursedAt: iso(today()), reimbursedAccountId: accountId } : e)),
+          expenses: d.expenses.map((e) =>
+            list.includes(e) ? { ...e, reimbursed: true, reimbursedAt: iso(today()), reimbursedAccountId: accountId } : e
+          ),
           accounts: bal(d.accounts, accountId, total),
         };
       }),
-    addIncome: (i) => up((d) => ({ ...d, incomes: [{ ...i, id: uid() }, ...d.incomes], accounts: bal(d.accounts, i.accountId, i.amount) })),
+    addIncome: (i) =>
+      up((d) => ({ ...d, incomes: [{ ...i, id: uid() }, ...d.incomes], accounts: bal(d.accounts, i.accountId, i.amount) })),
     deleteIncome: (id) =>
       up((d) => {
         const i = d.incomes.find((x) => x.id === id);
-        return i ? { ...d, incomes: d.incomes.filter((x) => x.id !== id), accounts: bal(d.accounts, i.accountId, -i.amount) } : d;
+        return i
+          ? { ...d, incomes: d.incomes.filter((x) => x.id !== id), accounts: bal(d.accounts, i.accountId, -i.amount) }
+          : d;
       }),
-    addRecurring: (r) => up((d) => ({ ...d, recurring: [...d.recurring, { ...r, id: uid(), lastApplied: iso(today()) }] })),
+    addRecurring: (r) =>
+      up((d) => ({ ...d, recurring: [...d.recurring, { ...r, id: uid(), lastApplied: iso(today()) }] })),
     deleteRecurring: (id) => up((d) => ({ ...d, recurring: d.recurring.filter((r) => r.id !== id) })),
     addAccount: (a) => up((d) => ({ ...d, accounts: [...d.accounts, { ...a, id: uid() }] })),
     transfer: (fromId, toId, amount) =>
@@ -269,7 +333,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         transfers: [{ id: uid(), fromId, toId, amount, date: iso(today()) }, ...d.transfers],
       })),
     addCard: (c) => up((d) => ({ ...d, cards: [...d.cards, { ...c, id: uid() }] })),
-    deleteCard: (id) => up((d) => ({ ...d, cards: d.cards.filter((c) => c.id !== id), expenses: d.expenses.filter((e) => e.cardId !== id), payments: d.payments.filter((p) => p.cardId !== id) })),
+    updateCard: (id, patch) =>
+      up((d) => ({ ...d, cards: d.cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
+    deleteCard: (id) =>
+      up((d) => ({
+        ...d,
+        cards: d.cards.filter((c) => c.id !== id),
+        expenses: d.expenses.filter((e) => e.cardId !== id),
+        payments: d.payments.filter((p) => p.cardId !== id),
+      })),
     payCard: (cardId, accountId, amount) =>
       up((d) => ({
         ...d,
@@ -285,5 +357,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     resetDemo: () => setDb(seed()),
   };
 
-  return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={store}>
+      {syncError && (
+        <div
+          role="alert"
+          className="fixed inset-x-4 z-50 mx-auto flex max-w-[430px] items-center justify-between gap-2 rounded-2xl border border-rose-500/35 bg-surface px-3.5 py-2.5 text-xs text-rose-500 shadow-lg"
+          style={{ top: "max(env(safe-area-inset-top), 10px)" }}
+        >
+          <span className="min-w-0 flex-1 truncate">Error al guardar en la nube: {syncError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setSyncError(null);
+              if (userId) flushPending(userId).catch(() => {});
+            }}
+            className="shrink-0 rounded-lg bg-rose-500/15 px-2.5 py-1 font-semibold text-rose-500"
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
+      {children}
+    </Ctx.Provider>
+  );
 }

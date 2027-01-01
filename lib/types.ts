@@ -18,8 +18,10 @@ export interface Card {
   last4: string;
   limit: number;
   color: string;
-  cutDay: number; // día de corte
-  dueDay: number; // día límite de pago
+  cutDay: number; // día de corte (1-31)
+  dueDay: number; // día límite fijo (si no usa paymentDays)
+  /** Días de gracia después del corte (ej. Nu: 15, BBVA: 20, Plata: 30) */
+  paymentDays?: number;
 }
 
 export interface Income {

@@ -1,17 +1,25 @@
 "use client";
 import { useState } from "react";
-import { AlertTriangle, CalendarClock, CreditCard, Heart, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, CreditCard, Heart, Pencil, Plus, Trash2 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Badge, Bar as Progress, Card, Empty, PageHeader, PageShell, SectionTitle, Select, Sheet } from "@/components/ui";
+import { Badge, Bar as Progress, Card, Empty, PageHeader, PageShell, SectionTitle, Segmented, Select, Sheet } from "@/components/ui";
 import { CreditCardView } from "@/components/CreditCardView";
 import { useStore } from "@/lib/store";
-import { cardStatus, msiInfo, msiProjection } from "@/lib/finance";
+import { cardStatus, dueAfter, lastCut, msiInfo, msiProjection, nextCut } from "@/lib/finance";
 import { CARD_COLORS, fmtDate, monthLabel, mxn } from "@/lib/format";
+import { Card as CardT } from "@/lib/types";
+
+const GRACE_PRESETS = [
+  { d: 10, l: "10 d" },
+  { d: 15, l: "15 d · Nu" },
+  { d: 20, l: "20 d · BBVA" },
+  { d: 30, l: "30 d · Plata" },
+];
 
 export default function Tarjetas() {
   const { db, deleteCard, deleteExpense } = useStore();
   const [sel, setSel] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"card" | "pay" | null>(null);
+  const [sheet, setSheet] = useState<"card" | "edit" | "pay" | null>(null);
   const card = db.cards.find((c) => c.id === (sel ?? db.cards[0]?.id));
   const st = card ? cardStatus(db, card) : null;
   const msi = db.expenses
@@ -48,7 +56,7 @@ export default function Tarjetas() {
         <Card>
           <Empty
             icon={<CreditCard size={20} aria-hidden="true" />}
-            text="Agrega tu primera tarjeta de crédito para controlar fechas de corte, pagos y MSI."
+            text="Agrega tu primera tarjeta de crédito para controlar fechas de corte, plazos de pago y MSI."
           />
         </Card>
       ) : (
@@ -68,9 +76,7 @@ export default function Tarjetas() {
       {card && st && (
         <>
           <SectionTitle
-            right={
-              <span className="font-mono text-xs text-mute">•••• {card.last4}</span>
-            }
+            right={<span className="font-mono text-xs text-mute">•••• {card.last4}</span>}
           >
             {card.name.toLowerCase().startsWith(card.bank.toLowerCase()) ? card.name : `${card.bank} ${card.name}`}
           </SectionTitle>
@@ -80,10 +86,15 @@ export default function Tarjetas() {
               <Info l="Saldo utilizado" v={mxn(st.used)} />
               <Info l="Crédito disponible" v={mxn(st.available)} tone="text-emerald-500" />
               <Info l="Monto al corte" v={mxn(st.statement)} tone={st.statement > 0 ? "text-ink" : "text-mute"} />
-              <Info l="Próximo corte" v={fmtDate(st.nextCut)} />
+              <Info l={`Corte (día ${card.cutDay})`} v={`${fmtDate(st.nextCut)} · en ${st.daysToCut} d`} />
+              <Info
+                l="Plazo tras corte"
+                v={st.graceDays === 30 ? "30 días (1 mes)" : `${st.graceDays} días`}
+              />
+              <Info l="Último corte" v={fmtDate(st.lastCut)} />
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-mute">Fecha límite</p>
-                <div className="mt-0.5 flex items-center gap-1.5">
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                   <p className="num text-[14px] font-semibold text-ink">{fmtDate(st.due)}</p>
                   {st.overdue && (
                     <Badge tone="negative" className="!px-1.5 !py-0">
@@ -101,6 +112,14 @@ export default function Tarjetas() {
                 onClick={() => setSheet("pay")}
               >
                 Registrar pago
+              </button>
+              <button
+                type="button"
+                aria-label={`Editar tarjeta ${card.name}`}
+                className="btn btn-ghost !w-11 !px-0 text-mute hover:text-ink"
+                onClick={() => setSheet("edit")}
+              >
+                <Pencil size={15} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -226,11 +245,7 @@ export default function Tarjetas() {
             <div key={p.key} className="row !py-2.5 text-sm">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-medium text-ink first-letter:uppercase">{monthLabel(p.key, true)}</span>
-                {p.items.length > 0 && (
-                  <span className="shrink-0 text-[11px] text-mute">
-                    ({p.items.length})
-                  </span>
-                )}
+                {p.items.length > 0 && <span className="shrink-0 text-[11px] text-mute">({p.items.length})</span>}
               </div>
               <span className={`num shrink-0 font-semibold ${p.total > 0 ? "text-ink" : "text-mute"}`}>
                 {mxn(p.total)}
@@ -290,6 +305,9 @@ export default function Tarjetas() {
       <Sheet open={sheet === "card"} onClose={() => setSheet(null)} title="Nueva tarjeta">
         <CardForm onDone={() => setSheet(null)} />
       </Sheet>
+      <Sheet open={sheet === "edit" && !!card} onClose={() => setSheet(null)} title="Editar tarjeta">
+        {card && <CardForm initial={card} onDone={() => setSheet(null)} />}
+      </Sheet>
       <Sheet open={sheet === "pay" && !!card} onClose={() => setSheet(null)} title="Pagar tarjeta">
         {card && st && <PayForm cardId={card.id} suggested={st.statement} onDone={() => setSheet(null)} />}
       </Sheet>
@@ -304,21 +322,54 @@ const Info = ({ l, v, tone = "text-ink" }: { l: string; v: string; tone?: string
   </div>
 );
 
-function CardForm({ onDone }: { onDone: () => void }) {
-  const { addCard } = useStore();
-  const [f, setF] = useState({ bank: "", name: "", last4: "", limit: "", cut: "15", due: "5", color: CARD_COLORS[0] });
+function CardForm({ initial, onDone }: { initial?: CardT; onDone: () => void }) {
+  const { addCard, updateCard } = useStore();
+  const [mode, setMode] = useState<"days" | "fixed">(initial && !initial.paymentDays ? "fixed" : "days");
+  const [f, setF] = useState({
+    bank: initial?.bank ?? "",
+    name: initial?.name ?? "",
+    last4: initial?.last4 ?? "",
+    limit: initial ? String(initial.limit) : "",
+    cut: initial ? String(initial.cutDay) : "15",
+    days: initial?.paymentDays ? String(initial.paymentDays) : "20",
+    due: initial ? String(initial.dueDay) : "5",
+    color: initial?.color ?? CARD_COLORS[0],
+  });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
-  const ok = f.bank && f.name && /^\d{4}$/.test(f.last4) && parseFloat(f.limit) > 0;
+
+  const cutDay = Math.min(31, Math.max(1, +f.cut || 1));
+  const paymentDays = mode === "days" ? Math.min(60, Math.max(1, +f.days || 15)) : undefined;
+  const dueDay = Math.min(31, Math.max(1, +f.due || 1));
+
+  // Vista previa en vivo del ciclo de corte y pago
+  const previewCard: CardT = {
+    id: "preview",
+    bank: f.bank || "Banco",
+    name: f.name || "Tarjeta",
+    last4: f.last4 || "0000",
+    limit: parseFloat(f.limit) || 1,
+    color: f.color,
+    cutDay,
+    dueDay,
+    paymentDays,
+  };
+  const pLastCut = lastCut(previewCard);
+  const pNextCut = nextCut(previewCard);
+  const pDue = dueAfter(previewCard, pLastCut);
+  const computedDueDay = pDue.getDate();
+
+  const ok = f.bank.trim() && f.name.trim() && /^\d{4}$/.test(f.last4) && parseFloat(f.limit) > 0;
+
   return (
     <div>
       <label htmlFor="c-bank" className="label">
-        Banco
+        Banco o institución
       </label>
-      <input id="c-bank" name="bank" autoComplete="off" className="input" value={f.bank} onChange={set("bank")} placeholder="Ej. BBVA…" />
+      <input id="c-bank" name="bank" autoComplete="off" className="input" value={f.bank} onChange={set("bank")} placeholder="Ej. Plata, Nu, BBVA…" />
       <label htmlFor="c-name" className="label">
         Nombre de la tarjeta
       </label>
-      <input id="c-name" name="cardName" autoComplete="off" className="input" value={f.name} onChange={set("name")} placeholder="Ej. Azul…" />
+      <input id="c-name" name="cardName" autoComplete="off" className="input" value={f.name} onChange={set("name")} placeholder="Ej. Plata Card, Morada…" />
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="c-last4" className="label">
@@ -332,19 +383,79 @@ function CardForm({ onDone }: { onDone: () => void }) {
           </label>
           <input id="c-limit" name="limit" autoComplete="off" className="input num" inputMode="decimal" placeholder="50000…" value={f.limit} onChange={set("limit")} />
         </div>
-        <div>
-          <label htmlFor="c-cut" className="label">
-            Día de corte
+      </div>
+
+      <label htmlFor="c-cut" className="label">
+        Día de corte (1–31)
+      </label>
+      <input id="c-cut" name="cutDay" className="input num" type="number" inputMode="numeric" min={1} max={31} value={f.cut} onChange={set("cut")} />
+
+      <p className="label">Plazo para pagar después del corte</p>
+      <Segmented
+        value={mode}
+        onChange={setMode}
+        options={[
+          { v: "days", l: "Días tras corte" },
+          { v: "fixed", l: "Día fijo del mes" },
+        ]}
+      />
+
+      {mode === "days" ? (
+        <>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {GRACE_PRESETS.map((p) => (
+              <button
+                key={p.d}
+                type="button"
+                aria-pressed={+f.days === p.d}
+                onClick={() => setF({ ...f, days: String(p.d) })}
+                className={`num min-h-[38px] rounded-xl px-3 text-xs font-semibold transition-colors ${
+                  +f.days === p.d ? "bg-accent text-white" : "bg-surface2 text-mute hover:text-ink"
+                }`}
+              >
+                {p.l}
+              </button>
+            ))}
+          </div>
+          <label htmlFor="c-days" className="label">
+            Días de plazo exactos (ej. 15 para Nu, 30 para Plata)
           </label>
-          <input id="c-cut" name="cutDay" className="input num" type="number" inputMode="numeric" min={1} max={31} value={f.cut} onChange={set("cut")} />
-        </div>
-        <div>
+          <input
+            id="c-days"
+            name="paymentDays"
+            className="input num"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={60}
+            value={f.days}
+            onChange={set("days")}
+          />
+        </>
+      ) : (
+        <>
           <label htmlFor="c-due" className="label">
-            Día límite de pago
+            Día límite de pago del mes (1–31)
           </label>
           <input id="c-due" name="dueDay" className="input num" type="number" inputMode="numeric" min={1} max={31} value={f.due} onChange={set("due")} />
-        </div>
+        </>
+      )}
+
+      {/* Vista previa calculada */}
+      <div
+        className="mt-3.5 rounded-2xl bg-surface2/80 px-3.5 py-3 text-xs"
+        style={{ border: "1px solid var(--glass-border)" }}
+      >
+        <p className="font-semibold text-ink">Vista previa de fechas</p>
+        <p className="num mt-1 text-mute">
+          Último corte: <strong className="text-ink">{fmtDate(pLastCut)}</strong> → Límite:{" "}
+          <strong className="text-accent">{fmtDate(pDue)}</strong>
+        </p>
+        <p className="num mt-0.5 text-mute">
+          Próximo corte: <strong className="text-ink">{fmtDate(pNextCut)}</strong>
+        </p>
       </div>
+
       <p className="label">Color de la tarjeta</p>
       <div className="flex flex-wrap items-center gap-2.5">
         {CARD_COLORS.map((c) => (
@@ -368,24 +479,28 @@ function CardForm({ onDone }: { onDone: () => void }) {
           aria-label="Color personalizado"
         />
       </div>
+
       <button
         type="button"
         disabled={!ok}
         className="btn btn-primary mt-5 w-full py-3.5 text-[15px]"
         onClick={() => {
-          addCard({
-            bank: f.bank,
-            name: f.name,
+          const payload = {
+            bank: f.bank.trim(),
+            name: f.name.trim(),
             last4: f.last4,
             limit: parseFloat(f.limit),
-            cutDay: Math.min(31, Math.max(1, +f.cut || 1)),
-            dueDay: Math.min(31, Math.max(1, +f.due || 1)),
+            cutDay,
+            dueDay: mode === "days" ? computedDueDay : dueDay,
+            paymentDays,
             color: f.color,
-          });
+          };
+          if (initial) updateCard(initial.id, payload);
+          else addCard(payload);
           onDone();
         }}
       >
-        Guardar tarjeta
+        {initial ? "Guardar cambios" : "Guardar tarjeta"}
       </button>
     </div>
   );

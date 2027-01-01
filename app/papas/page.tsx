@@ -25,6 +25,7 @@ export default function Papas() {
   const selTotal = pending.filter((e) => selected.includes(e.id)).reduce((s, e) => s + e.amount, 0);
   const list = tab === "pending" ? pending : paid;
   const cardOf = (id?: string) => db.cards.find((c) => c.id === id);
+  const accOf = (id?: string) => db.accounts.find((a) => a.id === id);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   const onFile = async (f?: File) => {
@@ -110,6 +111,7 @@ export default function Papas() {
         ) : (
           list.map((e) => {
             const c = cardOf(e.cardId);
+            const a = accOf(e.accountId);
             const checked = selected.includes(e.id);
             return (
               <div key={e.id} className="row !items-start">
@@ -155,7 +157,7 @@ export default function Papas() {
                     <p className="truncate text-[14px] font-semibold text-ink">{e.concept}</p>
                     <p className="mt-0.5 truncate text-xs text-mute">
                       {fmtDate(e.date)}
-                      {c ? ` — ${c.bank} ••${c.last4}` : ""}
+                      {c ? ` — ${c.bank} ••${c.last4}` : a ? ` — ${a.name}` : ""}
                       {e.reimbursed && e.reimbursedAt ? ` — pagado ${fmtDate(e.reimbursedAt)}` : ""}
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -26,6 +26,7 @@ create table cards (
   color text not null default '#1e3a8a',
   cut_day smallint not null check (cut_day between 1 and 31),
   due_day smallint not null check (due_day between 1 and 31),
+  payment_days smallint check (payment_days between 1 and 60),
   created_at timestamptz default now()
 );
 
@@ -67,9 +68,8 @@ create table expenses (
   reimbursed_at date,
   reimbursed_account_id uuid references accounts on delete set null,
   receipt_url text,                       -- URL en Storage bucket "tickets"
-  msi_months smallint check (msi_months in (3,6,9,12,18,24)),
-  check (account_id is not null or card_id is not null),
-  check (for_parents = false or card_id is not null)
+  msi_months smallint check (msi_months in (3,6,9,12,15,18,24)),
+  check (account_id is not null or card_id is not null)
 );
 
 create table card_payments (

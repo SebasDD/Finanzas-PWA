@@ -1,5 +1,5 @@
 import { Card, DB, Expense, Investment, RecurringIncome } from "./types";
-import { addMonths, daysInMonth, diffDays, iso, parse, today, ym } from "./format";
+import { addDays, addMonths, daysInMonth, diffDays, iso, parse, today, ym } from "./format";
 
 /* ---------- MSI ---------- */
 export const monthlyAmount = (e: Expense) => (e.msiMonths ? e.amount / e.msiMonths : e.amount);
@@ -45,25 +45,33 @@ export const nextCut = (c: Card, t = today()) => {
   const l = lastCut(c, t);
   return clampDay(l.getFullYear(), l.getMonth() + 1, c.cutDay);
 };
-const dueAfter = (c: Card, cut: Date) =>
-  clampDay(cut.getFullYear(), c.dueDay > c.cutDay ? cut.getMonth() : cut.getMonth() + 1, c.dueDay);
+export const dueAfter = (c: Card, cut: Date) => {
+  if (c.paymentDays && c.paymentDays > 0) {
+    return addDays(cut, c.paymentDays);
+  }
+  return clampDay(cut.getFullYear(), c.dueDay > c.cutDay ? cut.getMonth() : cut.getMonth() + 1, c.dueDay);
+};
 
 export function cardStatus(db: DB, card: Card, t = today()) {
   const charges = db.expenses.filter((e) => e.cardId === card.id);
   const paid = db.payments.filter((p) => p.cardId === card.id).reduce((s, p) => s + p.amount, 0);
   const used = Math.max(0, charges.reduce((s, e) => s + e.amount, 0) - paid);
   const lc = lastCut(card, t);
+  const nc = nextCut(card, t);
   const billed = charges.reduce((s, e) => s + billedAmount(e, lc), 0);
   const statement = Math.min(used, Math.max(0, billed - paid));
   let due = dueAfter(card, lc);
   const overdue = due < t && statement > 0;
-  if (due < t && statement === 0) due = dueAfter(card, nextCut(card, t));
+  if (due < t && statement === 0) due = dueAfter(card, nc);
+  const graceDays = card.paymentDays && card.paymentDays > 0 ? card.paymentDays : diffDays(dueAfter(card, lc), lc);
   return {
     used,
     available: Math.max(0, card.limit - used),
     statement,
     lastCut: lc,
-    nextCut: nextCut(card, t),
+    nextCut: nc,
+    daysToCut: diffDays(nc, t),
+    graceDays,
     due,
     daysToDue: diffDays(due, t),
     overdue,
@@ -120,7 +128,21 @@ export function netWorth(db: DB) {
   const liquid = db.accounts.reduce((s, a) => s + a.balance, 0);
   const investments = portfolio(db).value;
   const debt = db.cards.reduce((s, c) => s + cardStatus(db, c).used, 0);
-  return { liquid, investments, debt, total: liquid + investments - debt };
+  const pending = pendingParents(db);
+  const parentsPending = pending.reduce((s, e) => s + e.amount, 0);
+  const parentsCardPending = pending.filter((e) => !!e.cardId).reduce((s, e) => s + e.amount, 0);
+  const parentsCardDebt = Math.min(debt, parentsCardPending);
+  const ownDebt = Math.max(0, debt - parentsCardDebt);
+  // Patrimonio neto propio: separado de lo que se tiene que cobrar a los papás
+  return {
+    liquid,
+    investments,
+    debt,
+    ownDebt,
+    parentsPending,
+    parentsCardDebt,
+    total: liquid + investments - ownDebt,
+  };
 }
 
 /* ---------- Ingresos recurrentes ---------- */

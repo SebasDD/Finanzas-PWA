@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Banknote, Check, Link2, Unlink, X } from "lucide-react";
+import { Banknote, Check, Link2, RefreshCw, Unlink, X } from "lucide-react";
 import { Card, SectionTitle, Select, Sheet } from "./ui";
 import { useStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
@@ -20,6 +20,7 @@ export function ParentLink() {
   const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [pays, setPays] = useState<Pay[]>([]);
   const [confirm, setConfirm] = useState<Pay | null>(null);
   const [acc, setAcc] = useState(db.accounts.find((a) => a.type === "debit")?.id ?? db.accounts[0]?.id ?? "");
@@ -40,6 +41,30 @@ export function ParentLink() {
     load();
   }, [load, profile?.parentId]);
 
+  // Refresco automático cuando papá registra un pago o cambia la vinculación
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb || !userId || profile?.role !== "child") return;
+    const channel = sb
+      .channel(`papas-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "parent_payments", filter: `child_id=eq.${userId}` }, () => load())
+      .subscribe();
+
+    const onVis = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 15000);
+
+    return () => {
+      sb.removeChannel(channel);
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+      clearInterval(interval);
+    };
+  }, [userId, profile?.role, load]);
+
   if (!cloud || profile?.role !== "child") return null;
 
   const link = async () => {
@@ -49,12 +74,22 @@ export function ParentLink() {
     setBusy(false);
     if (error) return setErr(error.message);
     setCode("");
-    reloadCloud();
+    await reloadCloud();
+    await load();
   };
 
   const unlink = async () => {
     await supabase!.from("profiles").update({ parent_id: null, parent_email: null }).eq("user_id", userId!);
-    reloadCloud();
+    await reloadCloud();
+  };
+
+  const refreshAll = async () => {
+    setSyncing(true);
+    try {
+      await Promise.all([reloadCloud(), load()]);
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const setStatus = async (p: Pay, status: "confirmed" | "rejected") => {
@@ -92,7 +127,23 @@ export function ParentLink() {
         </Card>
       ))}
 
-      <SectionTitle>Vinculación familiar</SectionTitle>
+      <SectionTitle
+        right={
+          profile?.parentId ? (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={refreshAll}
+              className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-accent"
+            >
+              <RefreshCw size={13} className={syncing ? "animate-spin" : ""} aria-hidden="true" />
+              {syncing ? "Sincronizando…" : "Sincronizar"}
+            </button>
+          ) : undefined
+        }
+      >
+        Vinculación familiar
+      </SectionTitle>
       <Card>
         {profile?.parentId ? (
           <div className="flex items-center justify-between gap-3">

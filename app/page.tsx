@@ -66,7 +66,7 @@ export default function Home() {
         </Link>
       )}
 
-      {/* Hero Patrimonio Neto (Apple Wallet / Copilot aesthetic, sin degradados morados) */}
+      {/* Hero Patrimonio Neto propio (separado de lo por cobrar a papás) */}
       <section
         aria-label="Patrimonio neto"
         className="relative overflow-hidden rounded-[1.85rem] bg-surface p-5"
@@ -78,7 +78,7 @@ export default function Home() {
         }}
       >
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[13px] font-medium text-mute">Patrimonio neto</p>
+          <p className="text-[13px] font-medium text-mute">Patrimonio neto propio</p>
           <Badge tone={netMonth >= 0 ? "positive" : "negative"}>
             {netMonth >= 0 ? "+" : "−"}
             {mxn(Math.abs(netMonth), 0)} este mes
@@ -99,11 +99,46 @@ export default function Home() {
             <p className="num mt-0.5 truncate text-[14px] font-semibold text-ink">{mxn(nw.investments, 0)}</p>
           </div>
           <div className="min-w-0 text-right">
-            <p className="text-[11px] font-medium text-mute">Tarjetas</p>
-            <p className="num mt-0.5 truncate text-[14px] font-semibold text-rose-500">−{mxn(nw.debt, 0)}</p>
+            <p className="text-[11px] font-medium text-mute">Deuda propia</p>
+            <p className="num mt-0.5 truncate text-[14px] font-semibold text-rose-500">−{mxn(nw.ownDebt, 0)}</p>
           </div>
         </div>
       </section>
+
+      {/* Bloque separado: Por cobrar a papás (no mezclado con el patrimonio neto) */}
+      {db.profile?.role !== "parent" && nw.parentsPending > 0 && (
+        <Link
+          href="/papas"
+          className="mt-3 flex items-center justify-between gap-3 rounded-[1.5rem] bg-surface px-4 py-3.5 transition-transform active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          style={{
+            border: "1px solid rgba(245, 158, 11, 0.28)",
+            backgroundImage: "radial-gradient(90% 100% at 0% 50%, rgba(245, 158, 11, 0.1) 0%, transparent 60%)",
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-amber-500/15 text-amber-500">
+              <HeartHandshake size={18} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="text-[13px] font-semibold text-ink">Por cobrar a papás</p>
+                <Badge tone="warn" className="!px-2 !py-0 !text-[10px]">
+                  Aparte del patrimonio
+                </Badge>
+              </div>
+              <p className="num mt-0.5 truncate text-[11px] text-mute">
+                {nw.parentsCardDebt > 0
+                  ? `Incluido en tarjetas (${mxn(nw.debt, 0)} total)`
+                  : "Pendiente de reembolso"}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <p className="num text-[16px] font-bold text-amber-500">{mxn(nw.parentsPending)}</p>
+            <ChevronRight size={15} className="text-mute" aria-hidden="true" />
+          </div>
+        </Link>
+      )}
 
       {/* Resumen mensual 2x2 */}
       <div className="mt-3 grid grid-cols-2 gap-3">

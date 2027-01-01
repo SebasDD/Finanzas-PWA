@@ -58,19 +58,26 @@ function AddForm({ onDone }: { onDone: () => void }) {
   const [category, setCategory] = useState("Comida");
   const [incCat, setIncCat] = useState("Extra");
   const [date, setDate] = useState(iso(new Date()));
-  const [source, setSource] = useState(db.accounts[0] ? `a:${db.accounts[0].id}` : db.cards[0] ? `c:${db.cards[0].id}` : "");
+  const [source, setSource] = useState(
+    db.accounts[0] ? `a:${db.accounts[0].id}` : db.cards[0] ? `c:${db.cards[0].id}` : ""
+  );
+  const [parentSource, setParentSource] = useState(
+    db.cards[0] ? `c:${db.cards[0].id}` : db.accounts[0] ? `a:${db.accounts[0].id}` : ""
+  );
   const [cardId, setCardId] = useState(db.cards[0]?.id ?? "");
   const [months, setMonths] = useState(6);
   const [toggleParents, setToggleParents] = useState(false);
 
   const amt = parseFloat(amount.replace(",", ".")) || 0;
-  const needsCard = kind === "msi" || kind === "papas";
-  const isCardSource = kind === "gasto" && source.startsWith("c:");
   const valid =
     amt > 0 &&
-    (!needsCard || !!cardId) &&
+    (kind !== "msi" || !!cardId) &&
+    (kind !== "papas" || !!parentSource) &&
     (kind !== "gasto" || !!source) &&
     (kind !== "ingreso" || source.startsWith("a:"));
+
+  const cardLabel = (c: { bank: string; name: string; last4: string }) =>
+    `${c.name.toLowerCase().startsWith(c.bank.toLowerCase()) ? c.name : `${c.bank} ${c.name}`} ••${c.last4}`;
 
   const save = () => {
     if (!valid) return;
@@ -84,12 +91,29 @@ function AddForm({ onDone }: { onDone: () => void }) {
         amount: amt,
         category,
         date,
-        ...(isCard ? { cardId: source.slice(2), forParents: !isParent && toggleParents } : { accountId: source.slice(2) }),
+        forParents: !isParent && toggleParents,
+        ...(isCard ? { cardId: source.slice(2) } : { accountId: source.slice(2) }),
       });
     } else if (kind === "msi") {
-      addExpense({ concept: name, amount: amt, category, date, cardId, msiMonths: months });
+      addExpense({
+        concept: name,
+        amount: amt,
+        category,
+        date,
+        cardId,
+        msiMonths: months,
+        forParents: !isParent && toggleParents,
+      });
     } else {
-      addExpense({ concept: name, amount: amt, category, date, cardId, forParents: true });
+      const isCard = parentSource.startsWith("c:");
+      addExpense({
+        concept: name,
+        amount: amt,
+        category,
+        date,
+        forParents: true,
+        ...(isCard ? { cardId: parentSource.slice(2) } : { accountId: parentSource.slice(2) }),
+      });
     }
     onDone();
   };
@@ -164,12 +188,12 @@ function AddForm({ onDone }: { onDone: () => void }) {
         )}
         {kind === "papas" && (
           <p className="mt-2 text-center text-xs text-mute">
-            Suma a tu tarjeta, pero no se cuenta en tus gastos personales.
+            Aparecerá en tu pestaña Papás y en la cuenta vinculada de tu papá, fuera de tus gastos personales.
           </p>
         )}
       </div>
 
-      {db.accounts.length === 0 && (kind === "gasto" || kind === "ingreso") && (
+      {db.accounts.length === 0 && kind === "ingreso" && (
         <p className="mt-3 rounded-2xl border border-amber-500/25 bg-amber-500/12 px-3.5 py-2.5 text-xs font-medium text-amber-500">
           Primero crea una cuenta en la pestaña Cuentas.
         </p>
@@ -183,7 +207,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
         name="concept"
         autoComplete="off"
         className="input"
-        placeholder={kind === "ingreso" ? "Ej. Venta de laptop…" : "Ej. Súper o gasolina…"}
+        placeholder={kind === "ingreso" ? "Ej. Venta de laptop…" : "Ej. Súper o medicamentos…"}
         value={concept}
         onChange={(e) => setConcept(e.target.value)}
       />
@@ -221,28 +245,39 @@ function AddForm({ onDone }: { onDone: () => void }) {
               </option>
             ))}
           </Select>
-          {kind === "gasto" ? (
+
+          {kind === "gasto" && (
             <>
               <label htmlFor="fab-src" className="label">
                 Pagar con
               </label>
-              <Select id="fab-src" value={source} onChange={setSource}>
-                <optgroup label="Cuentas">
-                  {db.accounts.map((a) => (
-                    <option key={a.id} value={`a:${a.id}`}>
-                      {a.name}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Tarjetas">
-                  {db.cards.map((c) => (
-                    <option key={c.id} value={`c:${c.id}`}>
-                      {c.name.toLowerCase().startsWith(c.bank.toLowerCase()) ? c.name : `${c.bank} ${c.name}`} ••{c.last4}
-                    </option>
-                  ))}
-                </optgroup>
-              </Select>
-              {isCardSource && !isParent && (
+              {db.accounts.length + db.cards.length > 0 ? (
+                <Select id="fab-src" value={source} onChange={setSource}>
+                  {db.accounts.length > 0 && (
+                    <optgroup label="Cuentas">
+                      {db.accounts.map((a) => (
+                        <option key={a.id} value={`a:${a.id}`}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {db.cards.length > 0 && (
+                    <optgroup label="Tarjetas">
+                      {db.cards.map((c) => (
+                        <option key={c.id} value={`c:${c.id}`}>
+                          {cardLabel(c)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </Select>
+              ) : (
+                <p className="rounded-2xl border border-amber-500/25 bg-amber-500/12 px-3.5 py-2.5 text-xs font-medium text-amber-500">
+                  Primero crea una cuenta o una tarjeta.
+                </p>
+              )}
+              {!isParent && (
                 <label
                   htmlFor="fab-forparents"
                   className="mt-3.5 flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3 text-sm"
@@ -250,7 +285,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
                 >
                   <div>
                     <span className="font-medium text-ink">Compra para mis papás</span>
-                    <span className="block text-xs text-mute">Reembolsable — excluida de gastos propios</span>
+                    <span className="block text-xs text-mute">Por cobrar — excluida de gastos propios</span>
                   </div>
                   <input
                     id="fab-forparents"
@@ -262,7 +297,43 @@ function AddForm({ onDone }: { onDone: () => void }) {
                 </label>
               )}
             </>
-          ) : (
+          )}
+
+          {kind === "papas" && (
+            <>
+              <label htmlFor="fab-psrc" className="label">
+                Pagado con
+              </label>
+              {db.cards.length + db.accounts.length > 0 ? (
+                <Select id="fab-psrc" value={parentSource} onChange={setParentSource}>
+                  {db.cards.length > 0 && (
+                    <optgroup label="Tarjetas de crédito">
+                      {db.cards.map((c) => (
+                        <option key={c.id} value={`c:${c.id}`}>
+                          {cardLabel(c)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {db.accounts.length > 0 && (
+                    <optgroup label="Cuentas">
+                      {db.accounts.map((a) => (
+                        <option key={a.id} value={`a:${a.id}`}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </Select>
+              ) : (
+                <p className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-500">
+                  Primero agrega una tarjeta o una cuenta.
+                </p>
+              )}
+            </>
+          )}
+
+          {kind === "msi" && (
             <>
               <label htmlFor="fab-card" className="label">
                 Tarjeta de crédito
@@ -271,7 +342,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
                 <Select id="fab-card" value={cardId} onChange={setCardId}>
                   {db.cards.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name.toLowerCase().startsWith(c.bank.toLowerCase()) ? c.name : `${c.bank} ${c.name}`} ••{c.last4}
+                      {cardLabel(c)}
                     </option>
                   ))}
                 </Select>
@@ -280,29 +351,43 @@ function AddForm({ onDone }: { onDone: () => void }) {
                   Primero agrega una tarjeta en la pestaña Tarjetas.
                 </p>
               )}
+              <p className="label">Meses sin intereses</p>
+              <div className="grid grid-cols-7 gap-1.5">
+                {MSI_OPTIONS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={months === m}
+                    onClick={() => setMonths(m)}
+                    className={`num min-h-[44px] rounded-xl text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
+                      months === m ? "bg-accent text-white" : "bg-surface2 text-mute hover:text-ink"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+              {!isParent && (
+                <label
+                  htmlFor="fab-msi-parents"
+                  className="mt-3.5 flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3 text-sm"
+                  style={{ border: "1px solid var(--glass-border)" }}
+                >
+                  <div>
+                    <span className="font-medium text-ink">Compra para mis papás</span>
+                    <span className="block text-xs text-mute">Por cobrar — aparece en tu pestaña Papás</span>
+                  </div>
+                  <input
+                    id="fab-msi-parents"
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0 accent-blue-500"
+                    checked={toggleParents}
+                    onChange={(e) => setToggleParents(e.target.checked)}
+                  />
+                </label>
+              )}
             </>
           )}
-        </>
-      )}
-
-      {kind === "msi" && (
-        <>
-          <p className="label">Meses sin intereses</p>
-          <div className="grid grid-cols-6 gap-1.5">
-            {MSI_OPTIONS.map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={months === m}
-                onClick={() => setMonths(m)}
-                className={`num min-h-[44px] rounded-xl text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 ${
-                  months === m ? "bg-accent text-white" : "bg-surface2 text-mute hover:text-ink"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
         </>
       )}
 
