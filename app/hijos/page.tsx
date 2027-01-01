@@ -1,16 +1,39 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, ImageIcon, X } from "lucide-react";
-import { Card, Empty, PageHeader, SectionTitle } from "@/components/ui";
+import { Check, CheckCircle2, Copy, Users, X } from "lucide-react";
+import { Badge, Card, Empty, Lightbox, PageHeader, PageShell, SectionTitle } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, mxn } from "@/lib/format";
 
-interface Kid { user_id: string; email: string }
-interface Exp { id: string; user_id: string; concept: string; amount: number; date: string; receipt_url: string | null; reimbursed: boolean }
-interface Pay { id: string; child_id: string; expense_ids: string[]; amount: number; note: string | null; status: "pending" | "confirmed" | "rejected"; created_at: string }
+interface Kid {
+  user_id: string;
+  email: string;
+}
+interface Exp {
+  id: string;
+  user_id: string;
+  concept: string;
+  amount: number;
+  date: string;
+  receipt_url: string | null;
+  reimbursed: boolean;
+}
+interface Pay {
+  id: string;
+  child_id: string;
+  expense_ids: string[];
+  amount: number;
+  note: string | null;
+  status: "pending" | "confirmed" | "rejected";
+  created_at: string;
+}
 
-const STATUS = { pending: ["En espera de confirmación", "text-amber-500"], confirmed: ["Confirmado", "text-emerald-500"], rejected: ["Rechazado", "text-rose-500"] } as const;
+const STATUS = {
+  pending: ["Por confirmar", "warn"],
+  confirmed: ["Confirmado", "positive"],
+  rejected: ["Rechazado", "negative"],
+} as const;
 
 export default function Hijos() {
   const { db, userId } = useStore();
@@ -28,7 +51,12 @@ export default function Hijos() {
     if (!supabase || !userId) return;
     const [k, e, p] = await Promise.all([
       supabase.from("profiles").select("user_id,email").eq("parent_id", userId),
-      supabase.from("expenses").select("id,user_id,concept,amount,date,receipt_url,reimbursed").eq("for_parents", true).neq("user_id", userId).order("date", { ascending: false }),
+      supabase
+        .from("expenses")
+        .select("id,user_id,concept,amount,date,receipt_url,reimbursed")
+        .eq("for_parents", true)
+        .neq("user_id", userId)
+        .order("date", { ascending: false }),
       supabase.from("parent_payments").select("*").eq("parent_id", userId).order("created_at", { ascending: false }),
     ]);
     const error = k.error || e.error || p.error;
@@ -43,7 +71,16 @@ export default function Hijos() {
     load();
   }, [load]);
 
-  if (!supabase) return <><PageHeader title="Hijos" /><Card><Empty text="Esta sección requiere conexión a Supabase." /></Card></>;
+  if (!supabase) {
+    return (
+      <PageShell>
+        <PageHeader title="Hijos" sub="Cuenta familiar" />
+        <Card>
+          <Empty icon={<Users size={20} aria-hidden="true" />} text="Esta sección requiere conexión a Supabase." />
+        </Card>
+      </PageShell>
+    );
+  }
 
   const inPending = new Set(pays.filter((p) => p.status === "pending").flatMap((p) => p.expense_ids));
   const owedOf = (kid: string) => exps.filter((e) => e.user_id === kid && !e.reimbursed && !inPending.has(e.id));
@@ -53,7 +90,10 @@ export default function Hijos() {
     const list = owedOf(kid.user_id).filter((e) => sel.includes(e.id));
     if (!list.length) return;
     const { error } = await supabase!.from("parent_payments").insert({
-      child_id: kid.user_id, expense_ids: list.map((e) => e.id), amount: list.reduce((s, e) => s + e.amount, 0), note: note.trim() || null,
+      child_id: kid.user_id,
+      expense_ids: list.map((e) => e.id),
+      amount: list.reduce((s, e) => s + e.amount, 0),
+      note: note.trim() || null,
     });
     if (error) return setErr(error.message);
     setSel([]);
@@ -68,27 +108,55 @@ export default function Hijos() {
   };
 
   return (
-    <>
-      <PageHeader title="Hijos" sub="Lo que debes" />
-      <div className="rounded-[2rem] bg-gradient-to-br from-amber-500 to-rose-600 p-6 text-white shadow-xl">
-        <p className="text-sm opacity-80">Total que le debes a tus hijos</p>
-        <p className="num mt-1 text-4xl font-bold">{mxn(totalOwed)}</p>
-        <p className="mt-2 text-xs opacity-80">Sin contar pagos que ya registraste y están por confirmar</p>
-      </div>
+    <PageShell>
+      <PageHeader title="Hijos" sub="Saldos por liquidar" />
+
+      <section
+        aria-label="Total que debes a tus hijos"
+        className="relative overflow-hidden rounded-[1.85rem] bg-surface p-5"
+        style={{
+          border: "1px solid var(--glass-border)",
+          backgroundImage: "radial-gradient(110% 85% at 0% 0%, rgba(244, 63, 94, 0.14) 0%, transparent 60%)",
+          boxShadow: "var(--card-shadow), inset 0 1px 0 var(--glass-highlight)",
+        }}
+      >
+        <p className="text-[13px] font-medium text-mute">Total pendiente por pagar</p>
+        <p className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight text-ink">{mxn(totalOwed)}</p>
+        <p className="mt-2.5 text-xs text-mute">Sin contar pagos que ya registraste y están en espera de confirmación.</p>
+      </section>
 
       <Card className="mt-3">
-        <p className="text-xs text-mute">Tu código para vincular a tus hijos</p>
-        <div className="mt-1 flex items-center justify-between">
-          <p className="num text-3xl font-bold tracking-widest">{profile?.linkCode ?? "——"}</p>
-          <button className="btn btn-ghost !px-3 !py-2" onClick={() => { navigator.clipboard?.writeText(profile?.linkCode ?? ""); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
-            {copied ? <Check size={16} /> : <Copy size={16} />}{copied ? "Copiado" : "Copiar"}
+        <p className="text-xs font-medium text-mute">Tu código de vinculación familiar</p>
+        <div className="mt-1.5 flex items-center justify-between gap-3">
+          <p className="num font-mono text-[28px] font-bold tracking-[0.2em] text-ink">
+            {profile?.linkCode ?? "——"}
+          </p>
+          <button
+            type="button"
+            className="btn btn-ghost !rounded-full !px-3.5"
+            onClick={() => {
+              navigator.clipboard?.writeText(profile?.linkCode ?? "");
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? <Check size={15} className="text-emerald-500" aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+            {copied ? "Copiado" : "Copiar"}
           </button>
         </div>
-        <p className="mt-2 text-xs text-mute">Tu hijo lo escribe en su pestaña “Papás” → Vincular.</p>
+        <p className="mt-2 text-xs text-mute">Tu hijo lo ingresa en su pestaña Papás para vincularse.</p>
       </Card>
 
-      {err && <p className="mt-3 text-sm text-rose-500">{err}</p>}
-      {kids.length === 0 && <Card className="mt-3"><Empty text="Aún no tienes hijos vinculados." /></Card>}
+      {err && (
+        <p role="alert" className="mt-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs font-medium text-rose-500">
+          {err}
+        </p>
+      )}
+      {kids.length === 0 && (
+        <Card className="mt-3">
+          <Empty icon={<Users size={20} aria-hidden="true" />} text="Aún no tienes hijos vinculados a tu cuenta." />
+        </Card>
+      )}
 
       {kids.map((kid) => {
         const owed = owedOf(kid.user_id);
@@ -97,38 +165,99 @@ export default function Hijos() {
         return (
           <div key={kid.user_id}>
             <SectionTitle>{kid.email}</SectionTitle>
-            <Card className="py-1">
-              {owed.length === 0 && <Empty text="No le debes nada 🎉" />}
-              {owed.map((e) => (
-                <div key={e.id} className="row">
-                  <div className="flex items-center gap-3">
-                    <input type="checkbox" className="h-5 w-5 accent-indigo-500" checked={sel.includes(e.id)} onChange={() => setSel((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [...s, e.id]))} />
-                    <div>
-                      <p className="text-sm font-semibold">{e.concept}</p>
-                      <p className="text-xs text-mute">{fmtDate(e.date)}</p>
-                      {e.receipt_url && <button onClick={() => setView(e.receipt_url)} className="mt-1 flex items-center gap-1 text-xs text-accent"><ImageIcon size={12} />Ver ticket</button>}
-                    </div>
-                  </div>
-                  <p className="num font-semibold">{mxn(e.amount)}</p>
+            <Card className="!py-1">
+              {owed.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-sm text-mute">
+                  <CheckCircle2 size={18} className="text-emerald-500" aria-hidden="true" />
+                  <span>Sin saldo pendiente</span>
                 </div>
-              ))}
+              ) : (
+                owed.map((e) => (
+                  <div key={e.id} className="row !items-start">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <label className="flex h-11 w-9 -ml-1.5 shrink-0 cursor-pointer items-center justify-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar ${e.concept}`}
+                          className="h-5 w-5 accent-blue-500"
+                          checked={sel.includes(e.id)}
+                          onChange={() =>
+                            setSel((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [...s, e.id]))
+                          }
+                        />
+                      </label>
+                      {e.receipt_url && (
+                        <button
+                          type="button"
+                          onClick={() => setView(e.receipt_url)}
+                          aria-label={`Ver comprobante de ${e.concept}`}
+                          className="shrink-0 overflow-hidden rounded-xl border border-line/80 bg-surface2 transition-transform active:scale-95"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={e.receipt_url} alt={`Ticket de ${e.concept}`} width={48} height={48} className="h-12 w-12 object-cover" />
+                        </button>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[14px] font-semibold text-ink">{e.concept}</p>
+                        <p className="text-xs text-mute">{fmtDate(e.date)}</p>
+                        {e.receipt_url && (
+                          <button
+                            type="button"
+                            onClick={() => setView(e.receipt_url)}
+                            className="mt-1 text-xs font-semibold text-accent"
+                          >
+                            Ver ticket
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="num shrink-0 text-[15px] font-bold text-ink">{mxn(e.amount)}</p>
+                  </div>
+                ))
+              )}
             </Card>
             {picked.length > 0 && (
-              <div className="mt-2 space-y-2">
-                <input className="input" placeholder="Nota (opcional): transferencia, efectivo…" value={note} onChange={(e) => setNote(e.target.value)} />
-                <button className="btn btn-primary w-full" onClick={() => register(kid)}>Registrar pago de {mxn(picked.reduce((s, e) => s + e.amount, 0))}</button>
+              <div className="mt-2.5 space-y-2">
+                <input
+                  aria-label="Nota del pago"
+                  autoComplete="off"
+                  className="input"
+                  placeholder="Nota opcional: transferencia, efectivo…"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <button type="button" className="btn btn-primary w-full py-3.5" onClick={() => register(kid)}>
+                  Registrar pago de {mxn(picked.reduce((s, e) => s + e.amount, 0))}
+                </button>
               </div>
             )}
             {mine.length > 0 && (
-              <Card className="mt-3 py-1">
-                <p className="pt-3 text-xs font-semibold text-mute">Pagos registrados</p>
+              <Card className="mt-3 !py-1">
+                <p className="pb-1 pt-3 text-xs font-semibold text-mute">Pagos registrados</p>
                 {mine.map((p) => (
                   <div key={p.id} className="row text-sm">
-                    <div>
-                      <p className="num font-semibold">{mxn(p.amount)} <span className="font-normal text-mute">· {p.expense_ids.length} compra(s)</span></p>
-                      <p className={`text-xs ${STATUS[p.status][1]}`}>{STATUS[p.status][0]} · {fmtDate(p.created_at.slice(0, 10))}{p.note ? ` · ${p.note}` : ""}</p>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="num font-semibold text-ink">{mxn(p.amount)}</p>
+                        <Badge tone={STATUS[p.status][1]} className="!px-2 !py-0">
+                          {STATUS[p.status][0]}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-mute">
+                        {p.expense_ids.length} compra(s) — {fmtDate(p.created_at.slice(0, 10))}
+                        {p.note ? ` (${p.note})` : ""}
+                      </p>
                     </div>
-                    {p.status === "pending" && <button aria-label="Cancelar" className="text-mute" onClick={() => cancel(p.id)}><X size={16} /></button>}
+                    {p.status === "pending" && (
+                      <button
+                        type="button"
+                        aria-label="Cancelar pago registrado"
+                        className="grid h-11 w-11 -mr-2 shrink-0 place-items-center rounded-xl text-mute hover:text-rose-500"
+                        onClick={() => cancel(p.id)}
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </Card>
@@ -137,12 +266,7 @@ export default function Hijos() {
         );
       })}
 
-      {view && (
-        <div className="fixed inset-0 z-[60] grid place-items-center bg-black/85 p-4" onClick={() => setView(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={view} alt="Ticket" className="max-h-full max-w-full rounded-xl" />
-        </div>
-      )}
-    </>
+      <Lightbox src={view} alt="Comprobante de compra" onClose={() => setView(null)} />
+    </PageShell>
   );
 }

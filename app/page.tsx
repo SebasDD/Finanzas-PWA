@@ -1,11 +1,25 @@
 "use client";
 import Link from "next/link";
-import { Bar, CartesianGrid, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, CalendarDays, FileText } from "lucide-react";
-import { Card, PageHeader, SectionTitle, ThemeToggle } from "@/components/ui";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  CalendarClock,
+  CheckCircle2,
+  ChevronRight,
+  CreditCard,
+  FileText,
+  HeartHandshake,
+  LogOut,
+  RotateCcw,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { Badge, Card, PageHeader, PageShell, SectionTitle, ThemeToggle } from "@/components/ui";
 import { useStore } from "@/lib/store";
-import { cardStatus, cashflow, netWorth, nextPayday, ownExpensesInMonth, incomeInMonth, pendingParents } from "@/lib/finance";
-import { fmtDate, mxn, monthLabel, today, ym } from "@/lib/format";
+import { cardStatus, cashflow, incomeInMonth, netWorth, nextPayday, ownExpensesInMonth, pendingParents } from "@/lib/finance";
+import { fmtDate, monthLabel, mxn, today, ym } from "@/lib/format";
 
 export default function Home() {
   const { db, resetDemo, cloud, userEmail, signOut } = useStore();
@@ -13,6 +27,7 @@ export default function Home() {
   const key = ym(today());
   const income = incomeInMonth(db, key);
   const spent = ownExpensesInMonth(db, key);
+  const netMonth = income - spent;
   const pending = pendingParents(db).reduce((s, e) => s + e.amount, 0);
   const statuses = db.cards.map((c) => ({ c, st: cardStatus(db, c) }));
   const cardDebt = nw.debt;
@@ -21,110 +36,339 @@ export default function Home() {
   const data = cashflow(db, 6).map((x) => ({ ...x, mes: monthLabel(x.key) }));
 
   return (
-    <>
-      <PageHeader title="Inicio" sub={monthLabel(key, true)} right={<><Link href="/exportar" aria-label="Exportar" className="grid h-10 w-10 place-items-center rounded-full border border-line/70 bg-surface"><FileText size={18} /></Link><ThemeToggle /></>} />
+    <PageShell>
+      <PageHeader
+        title="Inicio"
+        sub={monthLabel(key, true)}
+        right={
+          <>
+            <Link href="/exportar" aria-label="Exportar reporte" className="icon-btn">
+              <FileText size={18} aria-hidden="true" />
+            </Link>
+            <ThemeToggle />
+          </>
+        }
+      />
 
       {db.accounts.length === 0 && (
-        <Link href="/cuentas" className="mb-3 block rounded-3xl border border-dashed border-accent/60 bg-accent/10 p-4 text-sm">
-          <b>👋 Empieza aquí:</b> crea tu primera cuenta (efectivo, débito o ahorro) para comenzar a registrar movimientos.
+        <Link
+          href="/cuentas"
+          className="mb-3.5 flex items-center gap-3 rounded-3xl border border-dashed border-accent/45 bg-accent/10 p-4 text-sm transition-colors hover:bg-accent/15 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-accent text-white">
+            <Wallet size={18} aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-ink">Crea tu primera cuenta</p>
+            <p className="text-xs text-mute">Agrega efectivo, débito o ahorro para empezar a registrar movimientos.</p>
+          </div>
+          <ChevronRight size={18} className="shrink-0 text-accent" aria-hidden="true" />
         </Link>
       )}
-      <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-6 text-white shadow-xl">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/10" />
-        <p className="text-sm opacity-80">Patrimonio neto</p>
-        <p className="num mt-1 text-4xl font-bold">{mxn(nw.total)}</p>
-        <div className="num mt-5 grid grid-cols-3 gap-2 text-xs">
-          <div><p className="opacity-70">Cuentas</p><p className="text-sm font-semibold">{mxn(nw.liquid, 0)}</p></div>
-          <div><p className="opacity-70">Inversiones</p><p className="text-sm font-semibold">{mxn(nw.investments, 0)}</p></div>
-          <div><p className="opacity-70">Deuda tarjetas</p><p className="text-sm font-semibold">−{mxn(nw.debt, 0)}</p></div>
+
+      {/* Hero Patrimonio Neto (Apple Wallet / Copilot aesthetic, sin degradados morados) */}
+      <section
+        aria-label="Patrimonio neto"
+        className="relative overflow-hidden rounded-[1.85rem] bg-surface p-5"
+        style={{
+          border: "1px solid var(--glass-border)",
+          backgroundImage:
+            "radial-gradient(110% 85% at 0% 0%, rgb(var(--accent) / 0.14) 0%, transparent 58%)",
+          boxShadow: "var(--card-shadow), inset 0 1px 0 var(--glass-highlight)",
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[13px] font-medium text-mute">Patrimonio neto</p>
+          <Badge tone={netMonth >= 0 ? "positive" : "negative"}>
+            {netMonth >= 0 ? "+" : "−"}
+            {mxn(Math.abs(netMonth), 0)} este mes
+          </Badge>
         </div>
-      </div>
 
+        <p className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight text-ink">
+          {mxn(nw.total)}
+        </p>
+
+        <div className="mt-5 grid grid-cols-3 gap-2 border-t border-line/60 pt-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium text-mute">Cuentas</p>
+            <p className="num mt-0.5 truncate text-[14px] font-semibold text-ink">{mxn(nw.liquid, 0)}</p>
+          </div>
+          <div className="min-w-0 border-x border-line/60 px-2">
+            <p className="text-[11px] font-medium text-mute">Inversiones</p>
+            <p className="num mt-0.5 truncate text-[14px] font-semibold text-ink">{mxn(nw.investments, 0)}</p>
+          </div>
+          <div className="min-w-0 text-right">
+            <p className="text-[11px] font-medium text-mute">Tarjetas</p>
+            <p className="num mt-0.5 truncate text-[14px] font-semibold text-rose-500">−{mxn(nw.debt, 0)}</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Resumen mensual 2x2 */}
       <div className="mt-3 grid grid-cols-2 gap-3">
-        <Stat label="Ingresos del mes" v={income} tone="text-emerald-500" />
-        <Stat label="Gastos propios" v={spent} />
-        <Stat label="Deuda en tarjetas" v={cardDebt} tone="text-rose-500" href="/tarjetas" />
-        {db.profile?.role === "parent" ? <Stat label="Lo que debo a mis hijos" v={-1} href="/hijos" tone="text-amber-500" /> : <Stat label="Por cobrar a papás" v={pending} tone="text-amber-500" href="/papas" />}
+        <Stat
+          label="Ingresos del mes"
+          value={mxn(income, 0)}
+          tone="text-emerald-500"
+          icon={<ArrowDownLeft size={16} aria-hidden="true" />}
+          iconTone="bg-emerald-500/12 text-emerald-500"
+        />
+        <Stat
+          label="Gastos propios"
+          value={mxn(spent, 0)}
+          tone="text-ink"
+          icon={<ArrowUpRight size={16} aria-hidden="true" />}
+          iconTone="bg-surface2 text-mute"
+        />
+        <Stat
+          label="Deuda tarjetas"
+          value={mxn(cardDebt, 0)}
+          tone="text-rose-500"
+          href="/tarjetas"
+          icon={<CreditCard size={16} aria-hidden="true" />}
+          iconTone="bg-rose-500/12 text-rose-500"
+        />
+        {db.profile?.role === "parent" ? (
+          <Stat
+            label="Deuda a hijos"
+            value="Ver detalle"
+            tone="text-amber-500"
+            href="/hijos"
+            icon={<Users size={16} aria-hidden="true" />}
+            iconTone="bg-amber-500/14 text-amber-500"
+          />
+        ) : (
+          <Stat
+            label="Por cobrar papás"
+            value={mxn(pending, 0)}
+            tone="text-amber-500"
+            href="/papas"
+            icon={<HeartHandshake size={16} aria-hidden="true" />}
+            iconTone="bg-amber-500/14 text-amber-500"
+          />
+        )}
       </div>
 
-      <SectionTitle>Flujo de efectivo</SectionTitle>
-      <Card>
-        <div className="h-48">
-          <ResponsiveContainer>
-            <BarChart data={data} barGap={4}>
-              <CartesianGrid vertical={false} stroke="rgb(var(--line))" />
-              <XAxis dataKey="mes" tickLine={false} axisLine={false} tick={{ fill: "rgb(var(--mute))", fontSize: 11 }} />
+      {/* Flujo de efectivo */}
+      <SectionTitle
+        right={
+          <div className="flex items-center gap-3 text-[11px] font-medium text-mute">
+            <span className="inline-flex items-center gap-1.5">
+              <i className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              Ingresos
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <i className="h-2 w-2 rounded-full bg-rose-500" aria-hidden="true" />
+              Gastos
+            </span>
+          </div>
+        }
+      >
+        Flujo de efectivo
+      </SectionTitle>
+      <Card className="!p-4">
+        <div className="h-48 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} barGap={4} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
+              <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgb(var(--line))" strokeOpacity={0.65} />
+              <XAxis
+                dataKey="mes"
+                tickLine={false}
+                axisLine={false}
+                tick={{ fill: "rgb(var(--mute))", fontSize: 11, fontWeight: 500 }}
+              />
               <YAxis hide />
-              <Tooltip cursor={{ fill: "rgb(var(--surface2))" }} formatter={(v) => mxn(Number(v), 0)} contentStyle={{ background: "rgb(var(--surface))", border: "1px solid rgb(var(--line))", borderRadius: 12 }} />
-              <Bar dataKey="ingresos" name="Ingresos" fill="#10b981" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="gastos" name="Gastos" fill="#f43f5e" radius={[6, 6, 0, 0]} />
+              <Tooltip
+                cursor={{ fill: "rgb(var(--surface2))", opacity: 0.65, radius: 8 }}
+                formatter={(v) => mxn(Number(v), 0)}
+                contentStyle={{
+                  background: "rgb(var(--surface))",
+                  border: "1px solid var(--glass-border)",
+                  borderRadius: 14,
+                  fontSize: 12,
+                  boxShadow: "0 12px 28px -8px rgba(0,0,0,0.35)",
+                }}
+                labelStyle={{ fontWeight: 600, marginBottom: 4, textTransform: "capitalize" }}
+              />
+              <Bar dataKey="ingresos" name="Ingresos" fill="#10b981" radius={[6, 6, 2, 2]} maxBarSize={16} />
+              <Bar dataKey="gastos" name="Gastos propios" fill="#f43f5e" radius={[6, 6, 2, 2]} maxBarSize={16} />
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div className="mt-2 flex justify-center gap-4 text-xs text-mute">
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />Ingresos</span>
-          <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-500" />Gastos propios</span>
-        </div>
       </Card>
 
-      <SectionTitle right={<Link href="/tarjetas" className="text-sm text-accent">Ver todo</Link>}>Próximos pagos</SectionTitle>
-      <Card className="py-1">
-        {upcoming.length === 0 && <p className="py-5 text-center text-sm text-mute">Sin pagos pendientes 🎉</p>}
-        {upcoming.map(({ c, st }) => {
-          const urgent = st.overdue || st.daysToDue <= 5;
-          return (
-            <div key={c.id} className="row">
-              <div className="flex items-center gap-3">
-                <span className="h-9 w-9 rounded-xl" style={{ background: c.color }} />
-                <div>
-                  <p className="text-sm font-semibold">{c.bank} {c.name}</p>
-                  <p className={`flex items-center gap-1 text-xs ${urgent ? "font-semibold text-amber-500" : "text-mute"}`}>
-                    {urgent && <AlertTriangle size={12} />}
-                    {st.overdue ? "Vencido" : st.daysToDue === 0 ? "Vence hoy" : `Vence ${fmtDate(st.due)} · en ${st.daysToDue} d`}
-                  </p>
+      {/* Próximos pagos de tarjetas */}
+      <SectionTitle
+        right={
+          <Link
+            href="/tarjetas"
+            className="inline-flex min-h-[44px] items-center gap-0.5 text-[13px] font-semibold text-accent transition-opacity hover:opacity-80"
+          >
+            Ver tarjetas
+            <ChevronRight size={15} aria-hidden="true" />
+          </Link>
+        }
+      >
+        Próximos pagos
+      </SectionTitle>
+      <Card className="!py-1">
+        {upcoming.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 py-6 text-sm text-mute">
+            <CheckCircle2 size={18} className="text-emerald-500" aria-hidden="true" />
+            <span>Sin pagos pendientes al corte</span>
+          </div>
+        ) : (
+          upcoming.map(({ c, st }) => {
+            const urgent = st.overdue || st.daysToDue <= 5;
+            return (
+              <Link
+                key={c.id}
+                href="/tarjetas"
+                className="row group transition-opacity active:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className="relative grid h-10 w-12 shrink-0 place-items-center overflow-hidden rounded-xl text-[10px] font-mono font-semibold text-white shadow-sm"
+                    style={{
+                      background: `linear-gradient(135deg, ${c.color}, ${c.color}bb 60%, #101218)`,
+                    }}
+                  >
+                    {c.last4}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-ink">
+                      {c.name.toLowerCase().startsWith(c.bank.toLowerCase()) ? c.name : `${c.bank} ${c.name}`}
+                    </p>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      {urgent ? (
+                        <Badge tone={st.overdue ? "negative" : "warn"} className="!px-2 !py-0">
+                          <AlertTriangle size={11} aria-hidden="true" />
+                          {st.overdue
+                            ? "Vencido"
+                            : st.daysToDue === 0
+                              ? "Vence hoy"
+                              : `En ${st.daysToDue} d`}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-mute">
+                          Vence {fmtDate(st.due)} ({st.daysToDue} d)
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <p className="num font-semibold">{mxn(st.statement)}</p>
-            </div>
-          );
-        })}
+                <div className="shrink-0 text-right">
+                  <p className="num text-[15px] font-bold text-ink">{mxn(st.statement)}</p>
+                  <p className="text-[11px] text-mute">Al corte</p>
+                </div>
+              </Link>
+            );
+          })
+        )}
       </Card>
 
+      {/* Próximos cobros recurrentes */}
       {paydays.length > 0 && (
         <>
-          <SectionTitle>Próximos cobros</SectionTitle>
-          <Card className="py-1">
+          <SectionTitle
+            right={
+              <Link
+                href="/cuentas"
+                className="inline-flex min-h-[44px] items-center gap-0.5 text-[13px] font-semibold text-accent transition-opacity hover:opacity-80"
+              >
+                Ingresos
+                <ChevronRight size={15} aria-hidden="true" />
+              </Link>
+            }
+          >
+            Próximos cobros
+          </SectionTitle>
+          <Card className="!py-1">
             {paydays.map(({ r, d }) => (
               <div key={r.id} className="row">
-                <div className="flex items-center gap-3">
-                  <CalendarDays size={20} className="text-accent" />
-                  <div><p className="text-sm font-semibold">{r.name}</p><p className="text-xs text-mute">{fmtDate(d)} · {r.auto ? "automático" : "recordatorio"}</p></div>
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-emerald-500/12 text-emerald-500">
+                    <CalendarClock size={18} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-ink">{r.name}</p>
+                    <p className="truncate text-xs text-mute">
+                      {fmtDate(d)} — {r.auto ? "Automático" : "Recordatorio"}
+                    </p>
+                  </div>
                 </div>
-                <p className="num font-semibold text-emerald-500">+{mxn(r.amount, 0)}</p>
+                <p className="num shrink-0 text-[15px] font-bold text-emerald-500">+{mxn(r.amount, 0)}</p>
               </div>
             ))}
           </Card>
         </>
       )}
 
-      {cloud ? (
-        <div className="mt-8 text-center text-xs text-mute">
-          {userEmail}
-          <button onClick={() => confirm("¿Cerrar sesión?") && signOut()} className="mx-auto mt-1 block underline">Cerrar sesión</button>
-        </div>
-      ) : (
-        <button onClick={() => confirm("¿Restaurar datos de ejemplo? Se perderán tus cambios.") && resetDemo()} className="mx-auto mt-8 block text-xs text-mute underline">Restaurar datos de ejemplo</button>
-      )}
-    </>
+      {/* Pie de cuenta / sesión */}
+      <footer className="mt-8 flex flex-col items-center gap-1 text-center">
+        {cloud ? (
+          <>
+            <p className="max-w-full truncate text-xs text-mute">{userEmail}</p>
+            <button
+              type="button"
+              onClick={() => confirm("¿Cerrar sesión?") && signOut()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 px-4 text-xs font-medium text-mute transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-xl"
+            >
+              <LogOut size={14} aria-hidden="true" />
+              Cerrar sesión
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => confirm("¿Restaurar datos de ejemplo? Se perderán tus cambios.") && resetDemo()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-4 text-xs font-medium text-mute transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-xl"
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            Restaurar datos de ejemplo
+          </button>
+        )}
+      </footer>
+    </PageShell>
   );
 }
 
-function Stat({ label, v, tone = "", href }: { label: string; v: number; tone?: string; href?: string }) {
-  const body = (
-    <Card className="!p-4">
-      <p className="text-xs text-mute">{label}</p>
-      <p className={`num mt-1 text-xl font-bold ${tone}`}>{v < 0 ? "Ver →" : mxn(v, 0)}</p>
-    </Card>
+function Stat({
+  label,
+  value,
+  tone = "text-ink",
+  href,
+  icon,
+  iconTone,
+}: {
+  label: string;
+  value: string;
+  tone?: string;
+  href?: string;
+  icon: React.ReactNode;
+  iconTone: string;
+}) {
+  const inner = (
+    <div className="card flex h-full flex-col justify-between !p-3.5 transition-transform duration-150 group-active:scale-[0.98]">
+      <div className="flex items-center justify-between gap-2">
+        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ${iconTone}`}>{icon}</span>
+        {href && <ChevronRight size={15} className="text-mute/70" aria-hidden="true" />}
+      </div>
+      <div className="mt-3 min-w-0">
+        <p className="truncate text-[12px] font-medium text-mute">{label}</p>
+        <p className={`num mt-0.5 truncate text-[19px] font-bold tracking-tight ${tone}`}>{value}</p>
+      </div>
+    </div>
   );
-  return href ? <Link href={href}>{body}</Link> : body;
+  return href ? (
+    <Link
+      href={href}
+      className="group block rounded-[1.5rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+    >
+      {inner}
+    </Link>
+  ) : (
+    inner
+  );
 }
