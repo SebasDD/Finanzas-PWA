@@ -69,7 +69,7 @@ export async function loadAll(userId: string): Promise<DB> {
   const sb = supabase!;
   const results = await Promise.all([
     ...ORDER.map((k) => sb.from(TABLES[k].table).select("*")),
-    sb.from("profiles").select("onboarded").eq("user_id", userId).maybeSingle(),
+    sb.from("profiles").select("onboarded,role,email,link_code,parent_id,parent_email").eq("user_id", userId).maybeSingle(),
   ]);
   const db: any = emptyDB();
   ORDER.forEach((k, i) => {
@@ -77,9 +77,16 @@ export async function loadAll(userId: string): Promise<DB> {
     if (error) throw new Error(`${TABLES[k].table}: ${error.message}`);
     db[k] = (data ?? []).map(TABLES[k].from);
   });
-  const prof = results[ORDER.length] as { data: { onboarded: boolean } | null; error: { message: string } | null };
+  const prof = results[ORDER.length] as { data: Row | null; error: { message: string } | null };
   if (prof.error) throw new Error(`profiles: ${prof.error.message}`);
   db.onboarded = !!prof.data?.onboarded;
+  db.profile = {
+    role: prof.data?.role === "parent" ? "parent" : "child",
+    email: opt(prof.data?.email),
+    linkCode: opt(prof.data?.link_code),
+    parentId: opt(prof.data?.parent_id),
+    parentEmail: opt(prof.data?.parent_email),
+  };
   return db as DB;
 }
 

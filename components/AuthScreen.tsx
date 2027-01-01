@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 
 export function AuthScreen() {
   const [mode, setMode] = useState<"login" | "signup">("login");
+  const [role, setRole] = useState<"child" | "parent">("child");
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export function AuthScreen() {
       const { error } = await supabase.auth.signInWithPassword({ email, password: pass });
       if (error) setMsg({ ok: false, t: error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos" : error.message });
     } else {
-      const { data, error } = await supabase.auth.signUp({ email, password: pass });
+      const { data, error } = await supabase.auth.signUp({ email, password: pass, options: { data: { role } } });
       if (error) setMsg({ ok: false, t: error.message });
       else if (!data.session) setMsg({ ok: true, t: "Te enviamos un correo para confirmar tu cuenta. Después inicia sesión." });
     }
@@ -30,7 +31,21 @@ export function AuthScreen() {
       <h1 className="mt-6 text-center text-3xl font-bold tracking-tight">Finanzas</h1>
       <p className="mt-1 text-center text-sm text-mute">{mode === "login" ? "Inicia sesión para ver tus finanzas" : "Crea tu cuenta, empiezas en ceros"}</p>
 
-      <label className="label mt-8">Correo</label>
+      {mode === "signup" && (
+        <>
+          <label className="label mt-8">¿Cómo vas a usar la app?</label>
+          <div className="grid grid-cols-2 gap-2">
+            {([["child", "🧑 Soy hijo/a", "Llevo mis finanzas y cobro a mis papás"], ["parent", "👨‍👩‍👧 Soy papá/mamá", "Veo lo que le debo a mis hijos"]] as const).map(([v, t, d]) => (
+              <button key={v} onClick={() => setRole(v)} className={`rounded-2xl border p-3 text-left transition active:scale-95 ${role === v ? "border-accent bg-accent/10" : "border-line bg-surface2"}`}>
+                <p className="text-sm font-semibold">{t}</p>
+                <p className="mt-1 text-[11px] leading-tight text-mute">{d}</p>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <label className={`label ${mode === "signup" ? "" : "mt-8"}`}>Correo</label>
       <input className="input" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} />
       <label className="label">Contraseña</label>
       <input className="input" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={pass} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && email && pass.length >= 6 && submit()} />

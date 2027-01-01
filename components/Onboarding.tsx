@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ChevronRight, CreditCard, Heart, LayoutDashboard, TrendingUp, Wallet } from "lucide-react";
 
-const slides = [
+const slidesBase = [
   { Icon: LayoutDashboard, color: "from-indigo-500 to-violet-600", title: "Bienvenido a Finanzas", text: "Todo tu dinero en un solo lugar. Empiezas desde cero: tú decides qué registrar y cuándo." },
   { Icon: Wallet, color: "from-emerald-500 to-teal-600", title: "Cuentas e ingresos", text: "Crea tus cuentas (efectivo, débito, ahorro) y registra tus ingresos fijos o extras. Tu patrimonio neto se calcula solo." },
   { Icon: CreditCard, color: "from-sky-500 to-blue-700", title: "Tarjetas y MSI", text: "Agrega tus tarjetas con fecha de corte y de pago. Las compras a meses sin intereses se proyectan mes a mes." },
@@ -10,8 +10,11 @@ const slides = [
   { Icon: TrendingUp, color: "from-amber-500 to-orange-600", title: "Inversiones al día", text: "Registra acciones, ETFs, cripto o CETES. Los precios se actualizan al abrir la app. Empieza creando tu primera cuenta." },
 ];
 
-export function Onboarding({ onDone }: { onDone: () => void }) {
+const parentSlide = { Icon: Heart, color: "from-rose-500 to-pink-600", title: "Lo que le debes a tus hijos", text: "Vincula a tus hijos con tu código (lo ves en la pestaña Hijos). Verás las compras que hicieron por ti con su ticket, y podrás registrar tus pagos para que ellos los confirmen." };
+
+export function Onboarding({ onDone, role = "child" }: { onDone: () => void; role?: "parent" | "child" }) {
   const [i, setI] = useState(0);
+  const slides = role === "parent" ? slidesBase.map((x, k) => (k === 3 ? parentSlide : x)) : slidesBase;
   const s = slides[i];
   const last = i === slides.length - 1;
   return (

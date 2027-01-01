@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, Heart, Home, TrendingUp, Wallet } from "lucide-react";
+import { CreditCard, Heart, Home, TrendingUp, Users, Wallet } from "lucide-react";
+import { useStore } from "@/lib/store";
 
 const items = [
   { href: "/", label: "Inicio", Icon: Home },
@@ -13,13 +14,15 @@ const items = [
 
 export function BottomNav() {
   const path = usePathname();
+  const { db } = useStore();
+  const nav = items.map((it) => (it.href === "/papas" && db.profile?.role === "parent" ? { href: "/hijos", label: "Hijos", Icon: Users } : it));
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-30 border-t border-line/70 bg-surface/80 backdrop-blur-xl"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul className="mx-auto flex max-w-xl justify-around px-2 pt-2 pb-1">
-        {items.map(({ href, label, Icon }) => {
+        {nav.map(({ href, label, Icon }) => {
           const active = href === "/" ? path === "/" : path.startsWith(href);
           return (
             <li key={href}>

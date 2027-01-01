@@ -18,6 +18,8 @@ interface Store {
   db: DB;
   refreshing: boolean;
   cloud: boolean;
+  userId?: string;
+  reloadCloud: () => void;
   userEmail?: string;
   signOut: () => void;
   addExpense: (e: NewExpense) => void;
@@ -212,12 +214,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       </div>
     );
   if (!db) return loader;
-  if (isCloud && !db.onboarded) return <Onboarding onDone={() => up((d) => ({ ...d, onboarded: true }))} />;
+  if (isCloud && !db.onboarded) return <Onboarding role={db.profile?.role ?? "child"} onDone={() => up((d) => ({ ...d, onboarded: true }))} />;
 
   const store: Store = {
     db,
     refreshing,
     cloud: isCloud,
+    userId: user?.id,
+    reloadCloud: () => {
+      if (userId) reload(userId);
+    },
     userEmail: user?.email ?? undefined,
     signOut: () => {
       supabase?.auth.signOut();

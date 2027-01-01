@@ -44,7 +44,7 @@ export default function Home() {
         <Stat label="Ingresos del mes" v={income} tone="text-emerald-500" />
         <Stat label="Gastos propios" v={spent} />
         <Stat label="Deuda en tarjetas" v={cardDebt} tone="text-rose-500" href="/tarjetas" />
-        <Stat label="Por cobrar a papás" v={pending} tone="text-amber-500" href="/papas" />
+        {db.profile?.role === "parent" ? <Stat label="Lo que debo a mis hijos" v={-1} href="/hijos" tone="text-amber-500" /> : <Stat label="Por cobrar a papás" v={pending} tone="text-amber-500" href="/papas" />}
       </div>
 
       <SectionTitle>Flujo de efectivo</SectionTitle>
@@ -123,7 +123,7 @@ function Stat({ label, v, tone = "", href }: { label: string; v: number; tone?: 
   const body = (
     <Card className="!p-4">
       <p className="text-xs text-mute">{label}</p>
-      <p className={`num mt-1 text-xl font-bold ${tone}`}>{mxn(v, 0)}</p>
+      <p className={`num mt-1 text-xl font-bold ${tone}`}>{v < 0 ? "Ver →" : mxn(v, 0)}</p>
     </Card>
   );
   return href ? <Link href={href}>{body}</Link> : body;

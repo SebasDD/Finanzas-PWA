@@ -5,6 +5,7 @@ import { Camera, Check, FileText, ImageIcon, Trash2 } from "lucide-react";
 import { Card, Empty, PageHeader, Segmented, SectionTitle, Select, Sheet } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { compressImage } from "@/lib/image";
+import { ParentLink } from "@/components/ParentLink";
 import { fmtDate, mxn } from "@/lib/format";
 
 export default function Papas() {
@@ -40,6 +41,7 @@ export default function Papas() {
         {pending.length > 0 && <button className="btn mt-4 w-full bg-white/20 text-white" onClick={() => setSheet(pending.map((e) => e.id))}><Check size={16} />Marcar todo como reembolsado</button>}
       </div>
 
+      <ParentLink />
       <div className="mt-4"><Segmented value={tab} onChange={setTab} options={[{ v: "pending", l: `Pendientes (${pending.length})` }, { v: "paid", l: `Reembolsadas (${paid.length})` }]} /></div>
 
       <SectionTitle>{tab === "pending" ? "Compras por cobrar" : "Historial"}</SectionTitle>

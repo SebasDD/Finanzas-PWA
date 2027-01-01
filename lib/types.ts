@@ -94,7 +94,16 @@ export interface PriceQuote {
   currency: Currency;
 }
 
+export interface Profile {
+  role: "parent" | "child";
+  email?: string;
+  linkCode?: string;
+  parentId?: string;
+  parentEmail?: string;
+}
+
 export interface DB {
+  profile?: Profile;
   accounts: Account[];
   cards: Card[];
   incomes: Income[];

@@ -34,6 +34,8 @@ export function AddFab() {
 
 function AddForm({ onDone }: { onDone: () => void }) {
   const { db, addExpense, addIncome } = useStore();
+  const isParent = db.profile?.role === "parent";
+  const kinds = isParent ? KINDS.filter((k) => k.k !== "papas") : KINDS;
   const [kind, setKind] = useState<Kind>("gasto");
   const [amount, setAmount] = useState("");
   const [concept, setConcept] = useState("");
@@ -66,8 +68,8 @@ function AddForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div>
-      <div className="mt-3 grid grid-cols-4 gap-2">
-        {KINDS.map(({ k, l, Icon }) => (
+      <div className={`mt-3 grid gap-2 ${kinds.length === 3 ? "grid-cols-3" : "grid-cols-4"}`}>
+        {kinds.map(({ k, l, Icon }) => (
           <button key={k} onClick={() => setKind(k)} className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-xs font-semibold transition active:scale-95 ${kind === k ? "bg-accent text-white" : "bg-surface2 text-mute"}`}>
             <Icon size={20} />
             {l}
