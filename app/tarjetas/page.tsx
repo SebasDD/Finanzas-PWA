@@ -1,8 +1,31 @@
 "use client";
-import { useState } from "react";
-import { AlertTriangle, CalendarClock, CreditCard, Heart, Pencil, Plus, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronRight,
+  CreditCard,
+  Heart,
+  Pencil,
+  Plus,
+  Receipt,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Badge, Bar as Progress, Card, Empty, PageHeader, PageShell, SectionTitle, Segmented, Select, Sheet } from "@/components/ui";
+import {
+  Badge,
+  Bar as Progress,
+  Card,
+  Empty,
+  Lightbox,
+  PageHeader,
+  PageShell,
+  SectionTitle,
+  Segmented,
+  Select,
+  Sheet,
+} from "@/components/ui";
 import { CreditCardView } from "@/components/CreditCardView";
 import { useStore } from "@/lib/store";
 import { cardStatus, dueAfter, lastCut, msiInfo, msiProjection, nextCut } from "@/lib/finance";
@@ -16,24 +39,61 @@ const GRACE_PRESETS = [
   { d: 30, l: "30 d · Plata" },
 ];
 
+const cardFullName = (c: CardT) =>
+  c.name.toLowerCase().startsWith(c.bank.toLowerCase()) ? c.name : `${c.bank} ${c.name}`;
+
 export default function Tarjetas() {
   const { db, deleteCard, deleteExpense } = useStore();
   const [sel, setSel] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<"card" | "edit" | "pay" | null>(null);
+  const [sheet, setSheet] = useState<"card" | "menu" | "expenses" | "edit" | "pay" | null>(null);
+  const [receiptView, setReceiptView] = useState<string | null>(null);
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const card = db.cards.find((c) => c.id === (sel ?? db.cards[0]?.id));
   const st = card ? cardStatus(db, card) : null;
-  const msi = db.expenses
-    .filter((e) => e.msiMonths && (!card || e.cardId === card.id))
-    .filter((e) => !msiInfo(e).done)
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const allCardExpenses = card
+    ? db.expenses.filter((e) => e.cardId === card.id).sort((a, b) => b.date.localeCompare(a.date))
+    : [];
+  const msi = allCardExpenses.filter((e) => e.msiMonths && !msiInfo(e).done);
   const proj = msiProjection(db, 12);
   const projData = proj.map((p) => ({ ...p, mes: monthLabel(p.key) }));
-  const recent = card
-    ? db.expenses
-        .filter((e) => e.cardId === card.id)
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .slice(0, 8)
-    : [];
+  const recent = allCardExpenses.slice(0, 6);
+
+  const focusCard = (id: string) => {
+    setSel(id);
+    const el = itemRefs.current[id];
+    if (el) el.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  };
+
+  const openMenuFor = (id: string) => {
+    focusCard(id);
+    setSheet("menu");
+  };
+
+  const onCarouselScroll = () => {
+    if (scrollTimer.current) clearTimeout(scrollTimer.current);
+    scrollTimer.current = setTimeout(() => {
+      const track = trackRef.current;
+      if (!track || db.cards.length < 2) return;
+      const center = track.scrollLeft + track.clientWidth / 2;
+      let bestId = db.cards[0].id;
+      let bestDist = Infinity;
+      for (const c of db.cards) {
+        const el = itemRefs.current[c.id];
+        if (!el) continue;
+        const elCenter = el.offsetLeft + el.offsetWidth / 2;
+        const d = Math.abs(elCenter - center);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = c.id;
+        }
+      }
+      setSel(bestId);
+    }, 80);
+  };
 
   return (
     <PageShell>
@@ -60,25 +120,76 @@ export default function Tarjetas() {
           />
         </Card>
       ) : (
-        <div className="space-y-3.5">
-          {db.cards.map((c) => (
-            <CreditCardView
-              key={c.id}
-              card={c}
-              st={cardStatus(db, c)}
-              selected={c.id === card?.id}
-              onClick={() => setSel(c.id)}
-            />
-          ))}
+        <div>
+          {/* Carrusel horizontal estilo Apple Wallet */}
+          <div
+            ref={trackRef}
+            onScroll={onCarouselScroll}
+            role="region"
+            aria-label="Carrusel de tarjetas de crédito"
+            className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 pt-1 no-scrollbar"
+          >
+            {db.cards.map((c) => (
+              <div
+                key={c.id}
+                ref={(el) => {
+                  itemRefs.current[c.id] = el;
+                }}
+                className={`shrink-0 snap-center ${db.cards.length === 1 ? "w-full" : "w-[88%]"}`}
+              >
+                <CreditCardView
+                  card={c}
+                  st={cardStatus(db, c)}
+                  selected={c.id === card?.id}
+                  onClick={() => focusCard(c.id)}
+                  onMenu={() => openMenuFor(c.id)}
+                />
+              </div>
+            ))}
+          </div>
+
+          {/* Indicadores táctiles del carrusel */}
+          {db.cards.length > 1 && (
+            <div className="mt-2 flex items-center justify-center gap-1.5" aria-label="Seleccionar tarjeta">
+              {db.cards.map((c) => {
+                const active = c.id === card?.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={`Ver ${cardFullName(c)}`}
+                    aria-pressed={active}
+                    onClick={() => focusCard(c.id)}
+                    className="flex h-7 items-center px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-full"
+                  >
+                    <span
+                      className={`block h-1.5 rounded-full transition-[width,background-color] duration-200 ${
+                        active ? "w-6 bg-accent" : "w-1.5 bg-mute/40"
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
       {card && st && (
         <>
           <SectionTitle
-            right={<span className="font-mono text-xs text-mute">•••• {card.last4}</span>}
+            right={
+              <button
+                type="button"
+                onClick={() => setSheet("expenses")}
+                className="inline-flex min-h-[44px] items-center gap-0.5 text-[13px] font-semibold text-accent transition-opacity hover:opacity-80"
+              >
+                Ver gastos ({allCardExpenses.length})
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            }
           >
-            {card.name.toLowerCase().startsWith(card.bank.toLowerCase()) ? card.name : `${card.bank} ${card.name}`}
+            {cardFullName(card)}
           </SectionTitle>
           <Card className="!p-4">
             <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
@@ -106,11 +217,7 @@ export default function Tarjetas() {
               </div>
             </div>
             <div className="mt-4 flex gap-2 border-t border-line/60 pt-4">
-              <button
-                type="button"
-                className="btn btn-primary flex-1"
-                onClick={() => setSheet("pay")}
-              >
+              <button type="button" className="btn btn-primary flex-1" onClick={() => setSheet("pay")}>
                 Registrar pago
               </button>
               <button
@@ -123,7 +230,7 @@ export default function Tarjetas() {
               </button>
               <button
                 type="button"
-                aria-label={`Eliminar tarjeta ${card.bank} ${card.name}`}
+                aria-label={`Eliminar tarjeta ${cardFullName(card)}`}
                 className="btn btn-ghost !w-11 !px-0 text-mute hover:text-rose-500"
                 onClick={() => {
                   if (confirm("¿Eliminar tarjeta y sus cargos?")) {
@@ -258,7 +365,22 @@ export default function Tarjetas() {
       {/* Últimos cargos */}
       {card && (
         <>
-          <SectionTitle>Últimos cargos</SectionTitle>
+          <SectionTitle
+            right={
+              allCardExpenses.length > 6 ? (
+                <button
+                  type="button"
+                  onClick={() => setSheet("expenses")}
+                  className="inline-flex min-h-[44px] items-center gap-0.5 text-[13px] font-semibold text-accent"
+                >
+                  Ver todos
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              ) : undefined
+            }
+          >
+            Últimos cargos
+          </SectionTitle>
           <Card className="!py-1">
             {recent.length === 0 ? (
               <Empty text="Sin cargos registrados en esta tarjeta." />
@@ -302,6 +424,104 @@ export default function Tarjetas() {
         </>
       )}
 
+      {/* Menú de acciones de la tarjeta (tres puntitos •••) */}
+      <Sheet
+        open={sheet === "menu" && !!card}
+        onClose={() => setSheet(null)}
+        title={card ? `${cardFullName(card)} ••${card.last4}` : "Opciones"}
+      >
+        {card && st && (
+          <div className="mt-2 space-y-2">
+            <button
+              type="button"
+              onClick={() => setSheet("expenses")}
+              className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3 text-left transition-colors hover:bg-surface2/80 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              style={{ border: "1px solid var(--glass-border)" }}
+            >
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+                  <Receipt size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Ver gastos de esta tarjeta</p>
+                  <p className="num text-xs text-mute">
+                    {allCardExpenses.length} cargo{allCardExpenses.length === 1 ? "" : "s"} · Usado {mxn(st.used, 0)}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight size={17} className="shrink-0 text-mute" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSheet("edit")}
+              className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3 text-left transition-colors hover:bg-surface2/80 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              style={{ border: "1px solid var(--glass-border)" }}
+            >
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface text-ink">
+                  <Pencil size={17} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Editar tarjeta</p>
+                  <p className="text-xs text-mute">Límite, día de corte, plazo de pago y color</p>
+                </div>
+              </div>
+              <ChevronRight size={17} className="shrink-0 text-mute" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSheet("pay")}
+              className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl bg-surface2 px-4 py-3 text-left transition-colors hover:bg-surface2/80 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+              style={{ border: "1px solid var(--glass-border)" }}
+            >
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-500">
+                  <Wallet size={17} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-semibold text-ink">Registrar pago</p>
+                  <p className="num text-xs text-mute">Al corte: {mxn(st.statement)}</p>
+                </div>
+              </div>
+              <ChevronRight size={17} className="shrink-0 text-mute" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm(`¿Eliminar ${cardFullName(card)} y todos sus cargos?`)) {
+                  deleteCard(card.id);
+                  setSel(null);
+                  setSheet(null);
+                }
+              }}
+              className="flex min-h-[52px] w-full items-center gap-3 rounded-2xl bg-rose-500/10 px-4 py-3 text-left text-rose-500 transition-colors hover:bg-rose-500/15 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/60"
+              style={{ border: "1px solid rgba(244,63,94,0.22)" }}
+            >
+              <Trash2 size={17} aria-hidden="true" />
+              <span className="text-[14px] font-semibold">Eliminar tarjeta</span>
+            </button>
+          </div>
+        )}
+      </Sheet>
+
+      {/* Drawer completo de gastos de la tarjeta seleccionada */}
+      <Sheet
+        open={sheet === "expenses" && !!card}
+        onClose={() => setSheet(null)}
+        title={card ? `Gastos · ${cardFullName(card)}` : "Gastos"}
+      >
+        {card && (
+          <CardExpensesDrawer
+            card={card}
+            onViewReceipt={(url) => setReceiptView(url)}
+            onEditCard={() => setSheet("edit")}
+          />
+        )}
+      </Sheet>
+
       <Sheet open={sheet === "card"} onClose={() => setSheet(null)} title="Nueva tarjeta">
         <CardForm onDone={() => setSheet(null)} />
       </Sheet>
@@ -311,7 +531,116 @@ export default function Tarjetas() {
       <Sheet open={sheet === "pay" && !!card} onClose={() => setSheet(null)} title="Pagar tarjeta">
         {card && st && <PayForm cardId={card.id} suggested={st.statement} onDone={() => setSheet(null)} />}
       </Sheet>
+
+      <Lightbox src={receiptView} alt="Comprobante de compra" onClose={() => setReceiptView(null)} />
     </PageShell>
+  );
+}
+
+function CardExpensesDrawer({
+  card,
+  onViewReceipt,
+  onEditCard,
+}: {
+  card: CardT;
+  onViewReceipt: (url: string) => void;
+  onEditCard: () => void;
+}) {
+  const { db, deleteExpense } = useStore();
+  const [filter, setFilter] = useState<"all" | "own" | "msi" | "papas">("all");
+
+  const all = db.expenses.filter((e) => e.cardId === card.id).sort((a, b) => b.date.localeCompare(a.date));
+  const items = all.filter((e) => {
+    if (filter === "own") return !e.forParents;
+    if (filter === "msi") return !!e.msiMonths;
+    if (filter === "papas") return e.forParents;
+    return true;
+  });
+  const total = items.reduce((s, e) => s + e.amount, 0);
+
+  return (
+    <div className="mt-2">
+      <div
+        className="mb-3 flex items-center justify-between gap-2 rounded-2xl bg-surface2 px-4 py-3"
+        style={{ border: "1px solid var(--glass-border)" }}
+      >
+        <div>
+          <p className="text-xs text-mute">
+            {items.length} movimiento{items.length === 1 ? "" : "s"}
+          </p>
+          <p className="num text-2xl font-bold text-ink">{mxn(total)}</p>
+        </div>
+        <button type="button" onClick={onEditCard} className="btn btn-ghost !rounded-full !px-3.5 text-xs">
+          <Pencil size={13} aria-hidden="true" />
+          Editar tarjeta
+        </button>
+      </div>
+
+      <Segmented
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { v: "all", l: "Todos" },
+          { v: "own", l: "Propios" },
+          { v: "msi", l: "MSI" },
+          { v: "papas", l: "Papás" },
+        ]}
+      />
+
+      <div className="mt-3">
+        {items.length === 0 ? (
+          <Empty icon={<Receipt size={18} aria-hidden="true" />} text="Sin cargos con este filtro en esta tarjeta." />
+        ) : (
+          items.map((e) => (
+            <div key={e.id} className="row">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {e.receipt && (
+                  <button
+                    type="button"
+                    onClick={() => onViewReceipt(e.receipt!)}
+                    aria-label={`Ver ticket de ${e.concept}`}
+                    className="shrink-0 overflow-hidden rounded-lg border border-line/70 bg-surface2"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={e.receipt} alt="" width={36} height={36} className="h-9 w-9 object-cover" />
+                  </button>
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate text-[14px] font-semibold text-ink">{e.concept}</p>
+                    {e.forParents && (
+                      <Badge tone="warn" className="!px-1.5 !py-0">
+                        <Heart size={10} aria-hidden="true" />
+                        Papás
+                      </Badge>
+                    )}
+                    {e.msiMonths && (
+                      <Badge tone="accent" className="!px-1.5 !py-0">
+                        {e.msiMonths} MSI
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-mute">
+                    {fmtDate(e.date)} — {e.category}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <p className="num text-[14px] font-bold text-ink">{mxn(e.amount)}</p>
+                <button
+                  type="button"
+                  aria-label={`Eliminar cargo ${e.concept}`}
+                  className="grid h-11 w-11 -mr-2 place-items-center rounded-xl text-mute transition-colors hover:text-rose-500"
+                  onClick={() => confirm("¿Eliminar cargo?") && deleteExpense(e.id)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -341,7 +670,6 @@ function CardForm({ initial, onDone }: { initial?: CardT; onDone: () => void }) 
   const paymentDays = mode === "days" ? Math.min(60, Math.max(1, +f.days || 15)) : undefined;
   const dueDay = Math.min(31, Math.max(1, +f.due || 1));
 
-  // Vista previa en vivo del ciclo de corte y pago
   const previewCard: CardT = {
     id: "preview",
     bank: f.bank || "Banco",
