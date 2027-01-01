@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 244 245 247; --surface: 255 255 255; --surface2: 238 240 244;
+  --ink: 17 18 22; --mute: 110 115 128; --line: 225 228 234; --accent: 79 70 229;
+}
+.dark {
+  --bg: 9 10 14; --surface: 21 23 29; --surface2: 31 34 43;
+  --ink: 244 245 247; --mute: 140 146 160; --line: 42 46 57; --accent: 129 140 248;
+}
+
+html { -webkit-text-size-adjust: 100%; color-scheme: light; }
+html.dark { color-scheme: dark; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  -webkit-user-select: none; user-select: none;
+}
+input, textarea, select { -webkit-user-select: text; user-select: text; }
+.num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+
+@layer components {
+  .card { @apply rounded-3xl bg-surface border border-line/70 p-4 shadow-sm; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold transition active:scale-95 disabled:opacity-40; }
+  .btn-primary { @apply bg-accent text-white; }
+  .btn-ghost { @apply bg-surface2 text-ink; }
+  .input { @apply w-full rounded-2xl bg-surface2 px-4 py-3 text-base text-ink outline-none focus:ring-2 focus:ring-accent/50; }
+  .label { @apply mb-1 mt-3 block text-xs font-medium text-mute; }
+  .row { @apply flex items-center justify-between gap-3 py-3 border-b border-line/60 last:border-0; }
+}
