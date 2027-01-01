@@ -24,6 +24,12 @@ export function buildText({ title, subtitle, items, cards }: ReportInput) {
   return [`🧾 *${title}*`, `📅 ${subtitle}`, "", ...lines, "", `💰 *Total: ${mxn(total(items))}*`, `📦 ${items.length} compra${items.length === 1 ? "" : "s"}`].join("\n");
 }
 
+const toDataUrl = async (src: string) => {
+  if (src.startsWith("data:")) return src;
+  const blob = await (await fetch(src)).blob();
+  return new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = rej; r.readAsDataURL(blob); });
+};
+
 const loadImg = (src: string) =>
   new Promise<HTMLImageElement>((res, rej) => {
     const i = new Image();
@@ -89,7 +95,8 @@ export async function buildPdf({ title, subtitle, items, cards }: ReportInput): 
   // Tickets
   for (const e of sorted.filter((x) => x.receipt)) {
     try {
-      const img = await loadImg(e.receipt!);
+      const data = await toDataUrl(e.receipt!);
+      const img = await loadImg(data);
       doc.addPage();
       doc.setTextColor(30).setFont("helvetica", "bold").setFontSize(13).text(`${e.concept} — ${mxn(e.amount)}`, M, 50);
       doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(110).text(`${fmtDateLong(e.date)} · ${cardName(cards, e)}`, M, 68);
@@ -97,7 +104,7 @@ export async function buildPdf({ title, subtitle, items, cards }: ReportInput): 
       const maxH = H - 130;
       const k = Math.min(maxW / img.width, maxH / img.height);
       const w = img.width * k;
-      doc.addImage(e.receipt!, "JPEG", M + (maxW - w) / 2, 85, w, img.height * k);
+      doc.addImage(data, "JPEG", M + (maxW - w) / 2, 85, w, img.height * k);
     } catch {
       /* imagen inválida: se omite */
     }

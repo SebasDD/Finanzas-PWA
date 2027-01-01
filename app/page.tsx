@@ -8,7 +8,7 @@ import { cardStatus, cashflow, netWorth, nextPayday, ownExpensesInMonth, incomeI
 import { fmtDate, mxn, monthLabel, today, ym } from "@/lib/format";
 
 export default function Home() {
-  const { db, resetDemo } = useStore();
+  const { db, resetDemo, cloud, userEmail, signOut } = useStore();
   const nw = netWorth(db);
   const key = ym(today());
   const income = incomeInMonth(db, key);
@@ -24,6 +24,11 @@ export default function Home() {
     <>
       <PageHeader title="Inicio" sub={monthLabel(key, true)} right={<><Link href="/exportar" aria-label="Exportar" className="grid h-10 w-10 place-items-center rounded-full border border-line/70 bg-surface"><FileText size={18} /></Link><ThemeToggle /></>} />
 
+      {db.accounts.length === 0 && (
+        <Link href="/cuentas" className="mb-3 block rounded-3xl border border-dashed border-accent/60 bg-accent/10 p-4 text-sm">
+          <b>👋 Empieza aquí:</b> crea tu primera cuenta (efectivo, débito o ahorro) para comenzar a registrar movimientos.
+        </Link>
+      )}
       <div className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-6 text-white shadow-xl">
         <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-white/10" />
         <p className="text-sm opacity-80">Patrimonio neto</p>
@@ -102,7 +107,14 @@ export default function Home() {
         </>
       )}
 
-      <button onClick={() => confirm("¿Restaurar datos de ejemplo? Se perderán tus cambios.") && resetDemo()} className="mx-auto mt-8 block text-xs text-mute underline">Restaurar datos de ejemplo</button>
+      {cloud ? (
+        <div className="mt-8 text-center text-xs text-mute">
+          {userEmail}
+          <button onClick={() => confirm("¿Cerrar sesión?") && signOut()} className="mx-auto mt-1 block underline">Cerrar sesión</button>
+        </div>
+      ) : (
+        <button onClick={() => confirm("¿Restaurar datos de ejemplo? Se perderán tus cambios.") && resetDemo()} className="mx-auto mt-8 block text-xs text-mute underline">Restaurar datos de ejemplo</button>
+      )}
     </>
   );
 }

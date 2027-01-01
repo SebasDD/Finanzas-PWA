@@ -106,4 +106,5 @@ export interface DB {
   prices: Record<string, PriceQuote>;
   fx: number; // USD -> MXN
   pricesAt?: string;
+  onboarded?: boolean;
 }

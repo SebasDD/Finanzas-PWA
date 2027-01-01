@@ -3,7 +3,12 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, u
 import { Account, Card, DB, Expense, Income, Investment, RecurringIncome } from "./types";
 import { iso, today, uid } from "./format";
 import { occurrences } from "./finance";
-import { seed } from "./mock";
+import type { User } from "@supabase/supabase-js";
+import { emptyDB, seed } from "./mock";
+import { isCloud, supabase } from "./supabase";
+import { loadAll, pushChanges } from "./cloud";
+import { AuthScreen } from "@/components/AuthScreen";
+import { Onboarding } from "@/components/Onboarding";
 
 const KEY = "finanzas-db-v1";
 
@@ -12,6 +17,9 @@ type NewExpense = Omit<Expense, "id" | "reimbursed" | "forParents"> & { forParen
 interface Store {
   db: DB;
   refreshing: boolean;
+  cloud: boolean;
+  userEmail?: string;
+  signOut: () => void;
   addExpense: (e: NewExpense) => void;
   deleteExpense: (id: string) => void;
   attachReceipt: (id: string, dataUrl: string | undefined) => void;
@@ -62,28 +70,102 @@ function applyRecurring(db: DB): DB {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [user, setUser] = useState<User | null | undefined>(isCloud ? undefined : null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const dbRef = useRef<DB | null>(null);
   dbRef.current = db;
+  const loadedFor = useRef<string | null>(null);
+  const userId = user === undefined ? undefined : user?.id ?? null;
 
+  // Sesion (modo nube)
   useEffect(() => {
-    let d: DB;
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user ?? null));
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  // Carga de datos: local (demo) o nube (tablas de Supabase, por usuario)
+  const synced = useRef<DB | null>(null); // ultimo estado confirmado en Supabase
+  const pending = useRef(false);
+  const [retry, setRetry] = useState(0);
+
+  const reload = useCallback(async (id: string, isCancelled: () => boolean = () => false) => {
     try {
-      const raw = localStorage.getItem(KEY);
-      d = raw ? (JSON.parse(raw) as DB) : seed();
-    } catch {
-      d = seed();
+      const loaded = await loadAll(id);
+      if (isCancelled()) return;
+      setLoadError(null);
+      loadedFor.current = id;
+      synced.current = loaded;
+      setDb(applyRecurring(loaded));
+    } catch (e) {
+      if (!isCancelled()) setLoadError((e as Error).message);
     }
-    setDb(applyRecurring(d));
   }, []);
 
   useEffect(() => {
-    if (!db) return;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(db));
-    } catch {
-      /* cuota llena (muchas fotos): se ignora */
+    if (!supabase) {
+      let d: DB;
+      try {
+        const raw = localStorage.getItem(KEY);
+        d = raw ? (JSON.parse(raw) as DB) : seed();
+      } catch {
+        d = seed();
+      }
+      setDb(applyRecurring(d));
+      return;
     }
-  }, [db]);
+    if (userId === undefined) return;
+    if (userId === null) {
+      loadedFor.current = null;
+      synced.current = null;
+      setDb(null);
+      return;
+    }
+    let cancel = false;
+    reload(userId, () => cancel);
+    return () => {
+      cancel = true;
+    };
+  }, [userId, reload]);
+
+  // Al volver a la app, refresca desde la nube (evita saldos viejos entre dispositivos)
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    const onVis = () => document.visibilityState === "visible" && !pending.current && reload(userId);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [userId, reload]);
+
+  // Guardado: localStorage (demo) o cambios puntuales en Supabase (debounce)
+  useEffect(() => {
+    if (!db) return;
+    if (!supabase) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(db));
+      } catch {
+        /* cuota llena (muchas fotos): se ignora */
+      }
+      return;
+    }
+    if (!userId || loadedFor.current !== userId || !synced.current) return;
+    pending.current = true;
+    const t = setTimeout(async () => {
+      const prev = synced.current!;
+      try {
+        const uploaded = await pushChanges(prev, db, userId);
+        const ids = Object.keys(uploaded);
+        // Tickets ya en Storage: se reemplaza el data URL por su URL publica
+        synced.current = ids.length ? { ...db, expenses: db.expenses.map((e) => (uploaded[e.id] ? { ...e, receipt: uploaded[e.id] } : e)) } : db;
+        if (ids.length) setDb((d) => (d ? { ...d, expenses: d.expenses.map((e) => (uploaded[e.id] && e.receipt?.startsWith("data:") ? { ...e, receipt: uploaded[e.id] } : e)) } : d));
+        pending.current = false;
+      } catch (e) {
+        console.error("sync", (e as Error).message);
+        setTimeout(() => setRetry((n) => n + 1), 5000); // reintenta
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [db, userId, retry]);
 
   const up = useCallback((f: (d: DB) => DB) => setDb((p) => (p ? f(p) : p)), []);
   const bal = (accs: Account[], id: string | undefined, delta: number) =>
@@ -91,7 +173,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refreshPrices = useCallback(async () => {
     const cur = dbRef.current;
-    if (!cur) return;
+    if (!cur || !cur.investments.length) return;
     const list = cur.investments.filter((i) => i.type !== "fixed");
     const stocks = list.filter((i) => i.type !== "crypto").map((i) => i.symbol);
     const crypto = list.filter((i) => i.type === "crypto").map((i) => i.symbol);
@@ -116,13 +198,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [db, refreshPrices]);
 
-  if (!db) {
-    return <div className="grid min-h-dvh place-items-center text-mute text-sm">Cargando…</div>;
-  }
+  const loader = <div className="grid min-h-dvh place-items-center text-mute text-sm">Cargando…</div>;
+  if (isCloud && user === undefined) return loader;
+  if (isCloud && user === null) return <AuthScreen />;
+  if (loadError)
+    return (
+      <div className="grid min-h-dvh place-items-center p-6 text-center text-sm">
+        <div>
+          <p className="font-semibold">No se pudieron cargar tus datos</p>
+          <p className="mt-2 text-mute">{loadError}</p>
+          <p className="mt-2 text-mute">¿Ya ejecutaste supabase/schema.sql?</p>
+        </div>
+      </div>
+    );
+  if (!db) return loader;
+  if (isCloud && !db.onboarded) return <Onboarding onDone={() => up((d) => ({ ...d, onboarded: true }))} />;
 
   const store: Store = {
     db,
     refreshing,
+    cloud: isCloud,
+    userEmail: user?.email ?? undefined,
+    signOut: () => {
+      supabase?.auth.signOut();
+    },
     addExpense: (e) =>
       up((d) => ({
         ...d,

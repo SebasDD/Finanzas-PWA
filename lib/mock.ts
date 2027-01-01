@@ -3,6 +3,11 @@ import { addDays, iso, today, uid } from "./format";
 import { billedAmount, lastCut, occurrences } from "./finance";
 import { addMonths } from "./format";
 
+/** Cuenta nueva: todo en cero. */
+export const emptyDB = (): DB => ({
+  accounts: [], cards: [], incomes: [], recurring: [], expenses: [], payments: [], transfers: [], investments: [], prices: {}, fx: 18, onboarded: false,
+});
+
 /** Datos de ejemplo realistas, relativos a la fecha actual. */
 export function seed(): DB {
   const t = today();

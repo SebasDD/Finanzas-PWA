@@ -82,6 +82,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
       {kind === "msi" && amt > 0 && <p className="text-center text-sm text-mute">{months} pagos de <b className="num text-ink">{mxn(amt / months)}</b></p>}
       {kind === "papas" && <p className="mt-1 text-center text-xs text-mute">Suma a la deuda de tu tarjeta, pero no a tus gastos personales.</p>}
 
+      {db.accounts.length === 0 && (kind === "gasto" || kind === "ingreso") && <p className="mt-3 rounded-xl bg-amber-500/15 p-3 text-xs text-amber-500">Primero crea una cuenta en la pestaña Cuentas.</p>}
       <label className="label">Concepto</label>
       <input className="input" placeholder={kind === "ingreso" ? "Ej. Venta de laptop" : "Ej. Súper"} value={concept} onChange={(e) => setConcept(e.target.value)} />
 

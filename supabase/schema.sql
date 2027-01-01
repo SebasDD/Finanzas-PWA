@@ -103,11 +103,16 @@ create table investments (
   start_date date
 );
 
+create table profiles (
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  onboarded boolean not null default false
+);
+
 -- Row Level Security: cada usuario sólo ve lo suyo
 do $$
 declare t text;
 begin
-  foreach t in array array['accounts','cards','recurring_incomes','incomes','expenses','card_payments','transfers','investments']
+  foreach t in array array['accounts','cards','recurring_incomes','incomes','expenses','card_payments','transfers','investments','profiles']
   loop
     execute format('alter table %I enable row level security', t);
     execute format('create policy "own rows" on %I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
@@ -123,5 +128,6 @@ from cards c;
 
 -- Storage para fotos de tickets
 insert into storage.buckets (id, name, public) values ('tickets','tickets', true) on conflict do nothing;
-create policy "tickets upload" on storage.objects for insert to authenticated with check (bucket_id = 'tickets');
+create policy "tickets upload" on storage.objects for insert to authenticated with check (bucket_id = 'tickets' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "tickets delete" on storage.objects for delete to authenticated using (bucket_id = 'tickets' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "tickets read" on storage.objects for select using (bucket_id = 'tickets');
